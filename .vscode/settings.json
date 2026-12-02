@@ -1,16 +1,16 @@
 {
     // Code intelligence comes from clangd, which reads build/compile_commands.json
-    // (written by CMake), so it sees exactly the same include paths as the real build.
-    "clangd.path": "/Library/Developer/CommandLineTools/usr/bin/clangd",
+    // (written by CMake when using the Ninja generator), so it sees exactly the same
+    // include paths as the real build. macOS ships clangd; on Linux/Windows the clangd
+    // extension offers to download it.
     "clangd.arguments": ["--header-insertion=never"],
 
     // Turn off Microsoft's IntelliSense here, otherwise it shows its own (wrong) red lines.
     // The Microsoft extension's debugger still works.
     "C_Cpp.intelliSenseEngine": "disabled",
 
-    // If the CMake Tools extension builds, it uses the same folder and generator as the terminal.
+    // If the CMake Tools extension builds, it uses the same folder as the terminal.
     "cmake.buildDirectory": "${workspaceFolder}/build",
-    "cmake.generator": "Ninja",
 
     "files.associations": { "*.h": "cpp" }
 }

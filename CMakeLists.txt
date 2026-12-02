@@ -1,5 +1,5 @@
 # HRIR Convolver - build script
-# Build:  cmake -B build -G Ninja && cmake --build build
+# Build:  see README (macOS / Windows / Linux)
 cmake_minimum_required(VERSION 3.22)
 project(HRIR_CONVOLVER VERSION 0.1.0)
 
@@ -14,9 +14,10 @@ juce_add_plugin(HRIRConvolver
     BUNDLE_ID com.hrirconvolver.HRIRConvolver
     PLUGIN_MANUFACTURER_CODE Hrir       # 4 chars, at least one upper-case letter
     PLUGIN_CODE Cnv1                    # 4 chars, exactly one upper-case letter
-    FORMATS Standalone AU               # Standalone = app for quick testing, AU = for Logic
+    FORMATS Standalone AU VST3          # Standalone = test app, AU = Logic (macOS only), VST3 = other DAWs
+                                        # (JUCE skips AU automatically on Windows and Linux)
     PRODUCT_NAME "HRIR Convolver"
-    MICROPHONE_PERMISSION_ENABLED TRUE  # macOS blocks the mic for apps that don't declare this
+    MICROPHONE_PERMISSION_ENABLED TRUE  # macOS blocks the mic for apps that don't declare this (ignored elsewhere)
     MICROPHONE_PERMISSION_TEXT "Lets the standalone app use the microphone as the sound source."
     COPY_PLUGIN_AFTER_BUILD FALSE)      # set TRUE later to auto-install the AU for Logic
 

@@ -5,16 +5,54 @@ the listener by convolving it with HRIRs (head-related impulse responses).
 
 ## Build
 
-Needs: CMake, Ninja, Apple Command Line Tools (full Xcode not required).
+Works on macOS, Windows and Linux. Everyone gets the **Standalone** app for testing;
+the plugin is an **AU** (Logic, macOS only) and a **VST3** (other DAWs, all systems).
+
+First, get the code including JUCE:
 
 ```bash
-git clone --recurse-submodules https://github.com/leonschuler/hrir-convolver.git   # or: git submodule update --init
+git clone --recurse-submodules https://github.com/leonschuler/hrir-convolver.git
+cd hrir-convolver
+```
+
+### macOS
+
+Needs: Apple Command Line Tools (`xcode-select --install`), CMake, Ninja (`brew install cmake ninja`).
+
+```bash
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 open "build/HRIRConvolver_artefacts/Debug/Standalone/HRIR Convolver.app"
 ```
 
-The AU for Logic is built next to it in `build/HRIRConvolver_artefacts/Debug/AU/`.
+### Windows
+
+Needs: [Visual Studio 2022](https://visualstudio.microsoft.com/) (free Community edition,
+workload "Desktop development with C++", which includes CMake) and Git.
+
+Easiest: in Visual Studio, *File → Open → Folder…* and pick the `hrir-convolver` folder.
+Visual Studio reads `CMakeLists.txt` by itself; choose the target `HRIRConvolver_Standalone` and run it.
+
+Or in a terminal:
+
+```bash
+cmake -B build
+cmake --build build --config Debug
+build\HRIRConvolver_artefacts\Debug\Standalone\"HRIR Convolver.exe"
+```
+
+### Linux (Ubuntu/Debian)
+
+```bash
+sudo apt install build-essential cmake ninja-build libasound2-dev libjack-jackd2-dev \
+  libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev \
+  libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libxi-dev
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+"./build/HRIRConvolver_artefacts/Debug/Standalone/HRIR Convolver"
+```
+
+The plugin files are built next to the Standalone app in `build/HRIRConvolver_artefacts/<config>/AU` and `/VST3`.
 
 ## Testing without Logic
 
@@ -31,7 +69,7 @@ its content lives in the `ROADMAP`, `NODES` and `EDGES` lists at the top of its 
 ## Tests
 
 ```bash
-cmake --build build --target ConvolverTests && ctest --test-dir build --output-on-failure
+cmake --build build --target ConvolverTests && ctest --test-dir build -C Debug --output-on-failure
 ```
 
 Test IRs for listening: `test-data/irs/` (`impulse.wav` = no change, `echo_250ms.wav`, `room_1s.wav`).
