@@ -1,6 +1,6 @@
 # Contributing
 
-`main` is protected: nobody pushes to it directly. Every change goes through a pull request.
+To keep `main` always building and working, every change goes through a pull request.
 
 ## Workflow
 
@@ -23,7 +23,7 @@
    ```
 5. A pull request can be merged when
    - the **CI** check (build + tests on macOS) passes, and
-   - the project lead has **approved** it (see `.github/CODEOWNERS`).
+   - it has been **reviewed and approved**.
 
 ## First-time setup
 
