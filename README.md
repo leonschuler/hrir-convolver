@@ -100,7 +100,7 @@ Test IRs for listening: `test-data/irs/` (`impulse.wav` = no change, `echo_250ms
 
 ## Contributing
 
-Changes go through pull requests: see [CONTRIBUTING.md](CONTRIBUTING.md).
+Fork the repository and open a pull request: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
