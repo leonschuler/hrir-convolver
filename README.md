@@ -8,7 +8,7 @@ the listener by convolving it with HRIRs (head-related impulse responses).
 Needs: CMake, Ninja, Apple Command Line Tools (full Xcode not required).
 
 ```bash
-git submodule update --init          # fetches JUCE into libs/JUCE (first time only)
+git clone --recurse-submodules https://github.com/leonschuler/hrir-convolver.git   # or: git submodule update --init
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 open "build/HRIRConvolver_artefacts/Debug/Standalone/HRIR Convolver.app"
@@ -59,3 +59,11 @@ Test IRs for listening: `test-data/irs/` (`impulse.wav` = no change, `echo_250ms
 5. HRIR dataset, direction slider, real-time IR exchange (3a–c)
 6. Crossfade on IR exchange (3d)
 7. Extensions: 2D drag pad, distance via direct/reverb mix, room IR path
+
+## Contributing
+
+Changes go through pull requests: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[GNU AGPLv3](LICENSE). The plugin is built with [JUCE](https://juce.com), which is used under its AGPLv3 open-source license.
