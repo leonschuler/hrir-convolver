@@ -1,0 +1,64 @@
+# HRIR Convolver - build script
+# Build:  cmake -B build -G Ninja && cmake --build build
+cmake_minimum_required(VERSION 3.22)
+project(HRIR_CONVOLVER VERSION 0.1.0)
+
+# Write build/compile_commands.json so editors (clangd in VS Code) know the include paths.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# Pull in JUCE (git submodule in libs/JUCE). This gives us juce_add_plugin().
+add_subdirectory(libs/JUCE)
+
+juce_add_plugin(HRIRConvolver
+    COMPANY_NAME "HRIR Convolver"
+    BUNDLE_ID com.hrirconvolver.HRIRConvolver
+    PLUGIN_MANUFACTURER_CODE Hrir       # 4 chars, at least one upper-case letter
+    PLUGIN_CODE Cnv1                    # 4 chars, exactly one upper-case letter
+    FORMATS Standalone AU               # Standalone = app for quick testing, AU = for Logic
+    PRODUCT_NAME "HRIR Convolver"
+    MICROPHONE_PERMISSION_ENABLED TRUE  # macOS blocks the mic for apps that don't declare this
+    MICROPHONE_PERMISSION_TEXT "Lets the standalone app use the microphone as the sound source."
+    COPY_PLUGIN_AFTER_BUILD FALSE)      # set TRUE later to auto-install the AU for Logic
+
+target_sources(HRIRConvolver PRIVATE
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+    Source/LevelMeter.cpp
+    Source/TestSource.cpp
+    Source/AudioFileLoader.cpp
+    Source/Convolver.cpp)
+
+target_compile_features(HRIRConvolver PRIVATE cxx_std_20)
+
+target_compile_definitions(HRIRConvolver PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0)
+
+target_link_libraries(HRIRConvolver
+    PRIVATE
+        juce::juce_audio_utils          # audio devices, file formats, GUI widgets
+        juce::juce_dsp                  # contains juce::dsp::FFT (needed from Task 2 on)
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)
+
+# ----------------------------------------------------------------------------
+# Unit test: our Convolver vs. direct convolution.
+# Run:  cmake --build build --target ConvolverTests && ctest --test-dir build --output-on-failure
+juce_add_console_app(ConvolverTests PRODUCT_NAME "ConvolverTests")
+
+target_sources(ConvolverTests PRIVATE
+    tests/ConvolverTests.cpp
+    Source/Convolver.cpp)
+
+target_compile_features(ConvolverTests PRIVATE cxx_std_20)
+target_compile_definitions(ConvolverTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(ConvolverTests PRIVATE
+    juce::juce_dsp
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
+
+enable_testing()
+add_test(NAME convolver COMMAND ConvolverTests)

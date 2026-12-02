@@ -1,0 +1,72 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "TestSource.h"
+#include "Convolver.h"
+#include <atomic>
+
+// The "audio side" of the plugin.
+// The host (Logic, or the Standalone app) calls processBlock() over and over,
+// each time handing us a small buffer of audio (e.g. 512 samples) to process.
+class HRIRConvolverProcessor final : public juce::AudioProcessor
+{
+public:
+    HRIRConvolverProcessor();
+
+    // ===== Called by the host (override) ==================================
+
+    // --- Audio lifecycle ---
+    // Called before playback starts: the place to allocate memory
+    // (never allocate inside processBlock - it runs on the real-time thread).
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+
+    // Called for every audio block. This is where all DSP happens.
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
+
+    // --- GUI ---
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override                     { return true; }
+
+    // --- Boilerplate the host asks about (not interesting for us) ---
+    const juce::String getName() const override         { return JucePlugin_Name; }
+    bool acceptsMidi() const override                   { return false; }
+    bool producesMidi() const override                  { return false; }
+    bool isMidiEffect() const override                  { return false; }
+    double getTailLengthSeconds() const override;       // how long the IR keeps ringing
+
+    int getNumPrograms() override                       { return 1; }
+    int getCurrentProgram() override                    { return 0; }
+    void setCurrentProgram (int) override               {}
+    const juce::String getProgramName (int) override    { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    // Saving/restoring plugin settings inside a Logic project (later).
+    void getStateInformation (juce::MemoryBlock&) override {}
+    void setStateInformation (const void*, int) override {}
+
+    // ===== Called by our code (the editor) ================================
+    TestSource& getTestSource()                         { return testSource; }
+    float getInputLevel() const                         { return inputLevel; }
+    float getOutputLevel() const                        { return outputLevel; }
+
+    // Loads an impulse response file (GUI thread). Returns a message for the GUI.
+    juce::String loadImpulseResponse (const juce::File& file);
+    void clearImpulseResponse()                         { convolver.clearImpulseResponse(); }
+    int getImpulseResponseLength() const                { return convolver.getImpulseResponseLength(); }
+
+private:
+    // ===== Members ========================================================
+    TestSource testSource;
+    Convolver  convolver;                                // Task 2: the FFT convolution
+    std::atomic<double> currentSampleRate { 48000.0 };
+
+    // Peak levels of the last block, written by the audio thread and read by the GUI.
+    // std::atomic makes this safe across the two threads.
+    std::atomic<float> inputLevel  { 0.0f };
+    std::atomic<float> outputLevel { 0.0f };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HRIRConvolverProcessor)
+};

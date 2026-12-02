@@ -1,0 +1,444 @@
+<title>HRIR Convolver Architecture</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  /* Layout: a schematic of the two host threads and the classes they call, with a detail panel beside it. */
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --fg: #1b1f27;
+    --muted: #5d6573;
+    --line: #c9ced8;
+    --audio: #c2512b;
+    --audio-bg: #fbeee8;
+    --gui: #5b4bc4;
+    --gui-bg: #efedfb;
+    --planned: #8a93a3;
+    --done: #2f8a5b;
+    --code-bg: #f0f2f5;
+    --focus: #2f6fdb;
+    --font-body: "Inter", -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14161b; --surface: #1c1f26; --fg: #e8eaee; --muted: #9aa2b1; --line: #3a404c;
+      --audio: #ec8a63; --audio-bg: #2e1f19; --gui: #a397f2; --gui-bg: #221f36;
+      --planned: #7d8696; --done: #5fc28c; --code-bg: #232731; --focus: #7aa6f5;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14161b; --surface: #1c1f26; --fg: #e8eaee; --muted: #9aa2b1; --line: #3a404c;
+    --audio: #ec8a63; --audio-bg: #2e1f19; --gui: #a397f2; --gui-bg: #221f36;
+    --planned: #7d8696; --done: #5fc28c; --code-bg: #232731; --focus: #7aa6f5;
+    color-scheme: dark;
+  }
+  body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding-block: 28px 48px;
+          padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+          display: grid; gap: 22px; }
+  header h1 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
+  header p { margin: 4px 0 0; color: var(--muted); max-width: 70ch; }
+
+  .roadmap { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px;
+          border: 1px solid var(--line); background: var(--surface); font-size: 13px; color: var(--muted); }
+  .chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--planned); }
+  .chip.done { color: var(--fg); } .chip.done::before { background: var(--done); }
+  .chip.next { color: var(--fg); border-color: var(--focus); } .chip.next::before { background: var(--focus); }
+
+  .main { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+  @media (max-width: 860px) { .main { grid-template-columns: minmax(0, 1fr); } }
+
+  .diagram-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; min-width: 0; }
+  .diagram-scroll { overflow-x: auto; }
+  svg.diagram { display: block; width: 100%; min-width: 520px; height: auto; font-family: var(--font-body); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+  button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line);
+           background: var(--surface); color: var(--fg); cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button:focus-visible, .node:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  button.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  .step-label { font-size: 13px; color: var(--muted); }
+
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; min-width: 0; }
+  .panel h2 { margin: 0; font-size: 19px; font-weight: 600; font-family: var(--font-mono); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  .badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px; }
+  .badge { font-size: 12px; padding: 2px 9px; border-radius: 6px; background: var(--code-bg); color: var(--muted); }
+  .badge.audio { background: var(--audio-bg); color: var(--audio); }
+  .badge.gui { background: var(--gui-bg); color: var(--gui); }
+  .badge.host { background: var(--code-bg); color: var(--fg); }
+  .badge.planned { border: 1px dashed var(--planned); background: transparent; }
+  .meta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; font-size: 13px; margin: 0 0 14px; }
+  .meta dt { color: var(--muted); } .meta dd { margin: 0; font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
+  .panel p { margin: 0 0 12px; max-width: 65ch; }
+  pre { margin: 0; background: var(--code-bg); border-radius: 10px; padding: 12px 14px; overflow-x: auto;
+        font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; }
+  .hint { font-size: 13px; color: var(--muted); }
+
+  .node { cursor: pointer; }
+  .node rect { transition: stroke-width .15s; }
+  .node:hover rect { stroke-width: 1.6; }
+  .node.selected rect { stroke: var(--focus); stroke-width: 2.2; }
+  .edge { cursor: pointer; }
+  .edge:hover .edge-line { stroke-width: 2.4; }
+  .edge.selected .edge-line { stroke: var(--focus); }
+  @media (prefers-reduced-motion: reduce) { .node rect { transition: none; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>HRIR Convolver architecture</h1>
+    <p>How the plugin's classes fit together and which thread calls what. Click any box or arrow for the code behind it, or step through one audio block.</p>
+  </header>
+
+  <nav class="roadmap" id="roadmap" aria-label="Project roadmap"></nav>
+
+  <div class="main">
+    <section class="diagram-card" aria-label="Architecture diagram">
+      <div class="diagram-scroll">
+        <svg class="diagram" id="diagram" viewBox="0 0 680 650" role="img" aria-labelledby="dtitle">
+          <title id="dtitle">Audio thread and GUI thread calling into the processor and editor</title>
+          <defs>
+            <marker id="arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </marker>
+          </defs>
+        </svg>
+      </div>
+      <div class="toolbar">
+        <button class="primary" id="stepBtn" type="button">Step through one audio block</button>
+        <button id="prevBtn" type="button" hidden>Back</button>
+        <button id="nextBtn" type="button" hidden>Next</button>
+        <span class="step-label" id="stepLabel"></span>
+      </div>
+    </section>
+
+    <aside class="panel" id="panel" aria-live="polite"></aside>
+  </div>
+</div>
+
+<script>
+/* ===================================================================================
+   DATA: this page grows by editing these three lists.
+   ROADMAP: project steps. NODES: boxes in the diagram. EDGES: arrows.
+   kind: "thread" | "component" | "runnable" (called by host/JUCE, override) |
+         "function" (called by our code) | "data" | "planned"
+   =================================================================================== */
+
+const ROADMAP = [
+  { label: "Task 1: passthrough", status: "done" },
+  { label: "Test signal + meters", status: "done" },
+  { label: "2a/b: Overlap-Add convolution + IR loading", status: "done" },
+  { label: "2c: stereo HRIR", status: "next" },
+  { label: "2d: partitioned convolution", status: "planned" },
+  { label: "3a–c: HRIR set + direction", status: "planned" },
+  { label: "3d: crossfade", status: "planned" },
+  { label: "Extras: drag pad, distance, room", status: "planned" },
+];
+
+const NODES = [
+  // ---- threads -------------------------------------------------------------------
+  { id: "audio-thread", kind: "thread", lane: "audio", x: 40, y: 20, w: 300, h: 56,
+    title: "Audio thread (host)", sub: "calls processBlock ~94× per second",
+    name: "Audio thread", calledBy: "Created by the host (Logic or the Standalone app)",
+    text: "The real-time thread. The host waits for the sound card, then calls processBlock with the next block of samples. At 48 kHz and 512-sample blocks that is every 10.7 ms. It must never wait: no memory allocation, no file loading, no locks it could block on. Like a cyclic 10 ms task in AUTOSAR.",
+    code: `while (audioIsRunning)                 // inside the host, not our code
+{
+    waitForSoundCard();
+    plugin->processBlock (buffer, midi);   // our runnable
+    sendToSoundCard (buffer);
+}` },
+  { id: "gui-thread", kind: "thread", lane: "gui", x: 380, y: 20, w: 260, h: 56,
+    title: "GUI thread (host)", sub: "clicks, drawing, timer",
+    name: "GUI thread (message thread)", calledBy: "Created by the host",
+    text: "Runs everything visible: drawing the window, button clicks, timers, file dialogs. It may be slow. A low-priority background task in AUTOSAR terms." },
+
+  // ---- processor -----------------------------------------------------------------
+  { id: "processor", kind: "component", lane: "audio", container: true, x: 40, y: 110, w: 300, h: 510,
+    title: "HRIRConvolverProcessor", sub: "the audio side",
+    name: "HRIRConvolverProcessor", file: "Source/PluginProcessor.h / .cpp",
+    calledBy: "Created once by createPluginFilter() when the plugin loads",
+    text: "The audio component. Inherits from juce::AudioProcessor, so the host knows how to drive it. It owns everything important: the TestSource, the level values, and later the convolvers. It lives as long as the plugin is loaded, even when the window is closed.",
+    code: `juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new HRIRConvolverProcessor();   // runs the constructor
+}` },
+  { id: "prepare", kind: "runnable", lane: "audio", x: 60, y: 172, w: 260, h: 40,
+    title: "prepareToPlay()",
+    name: "prepareToPlay()", file: "Source/PluginProcessor.cpp", calledBy: "Host, before audio starts and when the format changes",
+    text: "The init runnable. Tells us the sample rate and the maximum block size. This is the only place to allocate audio memory, because processBlock must not allocate. The convolver rebuilds its FFT buffers here, since the FFT size depends on the block size.",
+    code: `void HRIRConvolverProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    currentSampleRate = sampleRate;
+    testSource.prepare (sampleRate);
+    convolver.prepare (samplesPerBlock);
+}` },
+  { id: "render", kind: "function", lane: "audio", x: 60, y: 262, w: 260, h: 44, step: 1,
+    title: "Test signal replaces input",
+    name: "TestSource::render()", file: "Source/TestSource.cpp", calledBy: "processBlock (our code), if the toggle is on",
+    text: "Overwrites the buffer with noise bursts or the looping test file, so we can test without a mic or Logic. If the GUI is swapping in a new file at this moment, it only tries the lock and outputs silence instead of waiting.",
+    code: `if (testSource.isEnabled())
+    testSource.render (buffer);
+
+// inside render():
+const juce::SpinLock::ScopedTryLockType lock (swapLock);
+if (! lock.isLocked()) { buffer.clear(); return; }   // never wait` },
+  { id: "input-level", kind: "data", lane: "audio", x: 60, y: 326, w: 260, h: 44, step: 2,
+    title: "inputLevel = peak",
+    name: "inputLevel", file: "Source/PluginProcessor.cpp", calledBy: "processBlock",
+    text: "The largest absolute sample value of this block, before processing. Stored in a std::atomic<float> so the GUI thread can read it safely while the audio thread writes it.",
+    code: `std::atomic<float> inputLevel { 0.0f };          // member
+inputLevel = buffer.getMagnitude (0, numSamples); // in processBlock` },
+  { id: "convolution", kind: "function", lane: "audio", x: 60, y: 390, w: 260, h: 44, step: 3,
+    title: "Convolver::process()",
+    name: "Convolver::process()", file: "Source/Convolver.h / .cpp", calledBy: "processBlock (our code)",
+    text: "Convolves channel 0 with the impulse response using the FFT and Overlap-Add, then the result is copied to the other channels (mono for now; Task 2c uses one convolver per ear). Per block: zero-pad to fftSize, FFT, multiply with the IR spectrum, inverse FFT, add into the overlap buffer, output the first n samples, shift. fftSize ≥ block + IR length − 1, so the circular FFT convolution equals normal convolution. With no IR loaded it passes audio through. Verified by tests/ConvolverTests.cpp against direct convolution.",
+    code: `fft.performRealOnlyForwardTransform (fftBuffer.data(), true);   // time -> frequency
+for (int k = 0; k <= fftSize / 2; ++k)                             // multiply = convolve
+{   // (a + ib)(c + id) = (ac - bd) + i(ad + bc)  ... }
+fft.performRealOnlyInverseTransform (fftBuffer.data());           // frequency -> time
+
+for (int i = 0; i < fftSize; ++i) overlap[i] += fftBuffer[i];     // overlap-ADD
+std::copy (overlap.begin(), overlap.begin() + numSamples, output); // finished samples
+// shift overlap left by numSamples: the IR's tail waits for the next blocks` },
+  { id: "output-level", kind: "data", lane: "audio", x: 60, y: 454, w: 260, h: 44, step: 4,
+    title: "outputLevel = peak",
+    name: "outputLevel", file: "Source/PluginProcessor.cpp", calledBy: "processBlock",
+    text: "The same peak measurement after processing, for the OUT meter. Right now IN equals OUT. After Task 2, a silent OUT meter means the convolution is broken.",
+    code: `outputLevel = buffer.getMagnitude (0, numSamples);` },
+  { id: "output", kind: "data", lane: "audio", x: 60, y: 518, w: 260, h: 44, step: 5,
+    title: "buffer goes to speakers",
+    name: "The buffer", file: "Source/PluginProcessor.cpp", calledBy: "Host, after processBlock returns",
+    text: "The buffer is input and output in one, passed by reference. We change it in place; whatever is in it when processBlock returns goes to the sound card.",
+    code: `void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer,
+                                           juce::MidiBuffer&)` },
+
+  // ---- editor --------------------------------------------------------------------
+  { id: "editor", kind: "component", lane: "gui", container: true, x: 380, y: 110, w: 260, h: 510,
+    title: "HRIRConvolverEditor", sub: "the plugin window",
+    name: "HRIRConvolverEditor", file: "Source/PluginEditor.h / .cpp",
+    calledBy: "Created by createEditor() each time the window opens; deleted when it closes",
+    text: "The GUI component. It only shows the processor's state and sends commands to it, because it can be deleted and rebuilt at any time while the audio keeps running. It reaches the processor through the reference audioProcessor.",
+    code: `juce::AudioProcessorEditor* HRIRConvolverProcessor::createEditor()
+{
+    return new HRIRConvolverEditor (*this);   // factory function
+}` },
+  { id: "editor-ctor", kind: "function", lane: "gui", x: 400, y: 172, w: 220, h: 40,
+    title: "Constructor: wire up",
+    name: "HRIRConvolverEditor(...)", file: "Source/PluginEditor.cpp", calledBy: "createEditor()",
+    text: "Stores the processor reference, connects the buttons with lambdas, adds the child components and starts the 30 Hz timer.",
+    code: `HRIRConvolverEditor::HRIRConvolverEditor (HRIRConvolverProcessor& p)
+    : AudioProcessorEditor (&p), audioProcessor (p)
+{
+    loadTestFileButton.onClick = [this] { chooseTestFile(); };
+    ...
+    startTimerHz (30);
+}` },
+  { id: "buttons", kind: "runnable", lane: "gui", x: 400, y: 262, w: 220, h: 44,
+    title: "Test + IR buttons",
+    name: "onClick lambdas", file: "Source/PluginEditor.cpp", calledBy: "JUCE, when you click",
+    text: "The toggle switches the test signal on or off (an atomic bool). 'Load test file' reads a sound for the TestSource. 'Load IR' reads an impulse response (AudioFileLoader: read + resample, max 3 s) and hands it to the Convolver, which builds a complete new FFT engine on the GUI thread and swaps it in under a lock.",
+    code: `testSourceToggle.onClick = [this]
+{
+    audioProcessor.getTestSource().setEnabled (testSourceToggle.getToggleState());
+};` },
+  { id: "timer", kind: "runnable", lane: "gui", x: 400, y: 326, w: 220, h: 172,
+    title: "Timer (30 Hz)", sub: "reads both levels",
+    name: "timerCallback()", file: "Source/PluginEditor.cpp", calledBy: "JUCE's timer, 30 times per second",
+    text: "Polls the two atomic level values from the processor and hands them to the meters. The GUI pulls the values; the audio thread never pushes anything to the GUI.",
+    code: `void HRIRConvolverEditor::timerCallback()
+{
+    inputMeter.setLevel (audioProcessor.getInputLevel());
+    outputMeter.setLevel (audioProcessor.getOutputLevel());
+}` },
+  { id: "meters", kind: "component", lane: "gui", x: 400, y: 518, w: 220, h: 44,
+    title: "IN / OUT meters",
+    name: "LevelMeter", file: "Source/LevelMeter.h / .cpp", calledBy: "setLevel() from the timer; paint() by JUCE",
+    text: "A small component that draws a bar in dB (−60 dB empty, 0 dB full, red near clipping). It jumps up instantly and falls back slowly, like a real meter.",
+    code: `void LevelMeter::setLevel (float newPeak)
+{
+    level = std::max (newPeak, level * 0.85f);
+    repaint();   // ask JUCE to call paint() again soon
+}` },
+];
+
+const EDGES = [
+  { id: "e-audio-proc", from: [190, 76], to: [190, 106], kind: "call" },
+  { id: "e-gui-editor", from: [510, 76], to: [510, 106], kind: "call" },
+  { id: "e-s1", from: [190, 212], to: [190, 258], kind: "flow" },
+  { id: "e-s2", from: [190, 306], to: [190, 322], kind: "flow" },
+  { id: "e-s3", from: [190, 370], to: [190, 386], kind: "flow" },
+  { id: "e-s4", from: [190, 434], to: [190, 450], kind: "flow" },
+  { id: "e-s5", from: [190, 498], to: [190, 514], kind: "flow" },
+  { id: "e-t-m", from: [510, 498], to: [510, 514], kind: "flow" },
+  { id: "control", from: [398, 284], to: [324, 284], kind: "control", clickable: true,
+    name: "GUI → audio: control", calledBy: "GUI thread writes, audio thread reads",
+    text: "Two ways the GUI changes the audio side. setEnabled() writes a std::atomic<bool>, which is safe on its own. loadFile() swaps the whole test buffer, which is too big for an atomic, so it takes a SpinLock for the swap. The audio thread only tries that lock and never waits; the old buffer is freed on the GUI thread.",
+    code: `{
+    const juce::SpinLock::ScopedLockType lock (swapLock);   // GUI thread
+    std::swap (fileAudio, resampled);
+}   // lock released here (RAII), old audio freed afterwards` },
+  { id: "ir-control", points: [[398, 298], [360, 298], [360, 412], [324, 412]], kind: "control", clickable: true,
+    name: "GUI → audio: new impulse response", calledBy: "Load IR button (GUI thread), used by processBlock (audio thread)",
+    text: "Loading an IR allocates a lot (FFT object, IR spectrum, buffers), which is forbidden on the audio thread. So setImpulseResponse() builds a complete new Engine on the GUI thread and only swaps the pointer under a SpinLock. process() only tries that lock; if it is busy for one block, that block is silent. The old engine is deleted on the GUI thread.",
+    code: `void Convolver::installEngine (std::unique_ptr<Engine> newEngine)
+{
+    {
+        const juce::SpinLock::ScopedLockType lock (engineLock);
+        std::swap (engine, newEngine);
+    }
+    // newEngine now holds the OLD engine, deleted here (GUI thread)
+}` },
+  { id: "levels-in", from: [322, 348], to: [396, 348], kind: "atomic", clickable: true,
+    name: "Audio → GUI: levels", calledBy: "Audio thread writes, GUI thread reads",
+    text: "Single numbers cross threads through std::atomic<float>: the audio thread writes once per block, the GUI timer reads 30 times per second. No lock needed, nobody waits.",
+    code: `float getInputLevel() const  { return inputLevel; }
+float getOutputLevel() const { return outputLevel; }` },
+  { id: "levels-out", from: [322, 476], to: [396, 476], kind: "atomic", clickable: true, sameAs: "levels-in" },
+];
+
+const KIND_LABEL = {
+  thread: "Thread", component: "Component (class)", runnable: "Called by host/JUCE (override)",
+  function: "Called by our code", data: "Data", planned: "Planned",
+};
+
+/* ===================================================================================
+   RENDERING
+   =================================================================================== */
+const svg = document.getElementById("diagram");
+const NS = "http://www.w3.org/2000/svg";
+const byId = Object.fromEntries([...NODES, ...EDGES].map(n => [n.id, n]));
+const el = (tag, attrs, parent) => {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+};
+const laneVar = lane => lane === "audio" ? "audio" : "gui";
+
+function drawNode(n) {
+  const g = el("g", { class: "node", "data-id": n.id, tabindex: 0, role: "button", "aria-label": n.name || n.title }, svg);
+  const lane = laneVar(n.lane);
+  const filled = n.kind === "thread" || n.container;
+  el("rect", {
+    x: n.x, y: n.y, width: n.w, height: n.h, rx: n.container ? 18 : 8,
+    fill: filled ? `var(--${lane}-bg)` : (n.kind === "planned" ? "none" : "var(--surface)"),
+    stroke: n.kind === "planned" ? "var(--planned)" : (filled ? `var(--${lane})` : "var(--line)"),
+    "stroke-width": n.kind === "planned" ? 1.2 : 0.8,
+    "stroke-dasharray": n.kind === "planned" ? "5 4" : "none",
+  }, g);
+  const cx = n.x + n.w / 2;
+  const titleY = n.container ? n.y + 24 : (n.sub ? n.y + n.h / 2 - 9 : n.y + n.h / 2);
+  const isCode = n.kind === "runnable" || n.kind === "component" || n.kind === "function";
+  el("text", {
+    x: cx, y: titleY, "text-anchor": "middle", "dominant-baseline": "central",
+    "font-size": 14, "font-weight": filled ? 600 : 400,
+    fill: filled ? `var(--${lane})` : (n.kind === "planned" ? "var(--muted)" : "var(--fg)"),
+    "font-family": isCode && n.title.includes("(") ? "var(--font-mono)" : "var(--font-body)",
+  }, g).textContent = n.title;
+  if (n.sub) {
+    el("text", { x: cx, y: titleY + 19, "text-anchor": "middle", "dominant-baseline": "central",
+      "font-size": 12, fill: "var(--muted)" }, g).textContent = n.sub;
+  }
+  if (n.step) {
+    el("text", { x: n.x + 12, y: n.y + n.h / 2, "dominant-baseline": "central", "font-size": 11,
+      fill: "var(--muted)", "font-family": "var(--font-mono)" }, g).textContent = n.step;
+  }
+  g.addEventListener("click", e => { e.stopPropagation(); select(n.id); });
+  g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(n.id); } });
+}
+
+function drawEdge(e) {
+  const g = el("g", { class: e.clickable ? "edge" : "", "data-id": e.sameAs || e.id }, svg);
+  const color = e.kind === "control" ? "var(--gui)" : e.kind === "atomic" ? "var(--audio)" : "var(--muted)";
+  // straight arrow (from/to) or bent arrow (points)
+  const pts = e.points || [e.from, e.to];
+  const d = pts.map((p, i) => (i ? "L" : "M") + p[0] + " " + p[1]).join(" ");
+  if (e.clickable) el("path", { d, stroke: "transparent", "stroke-width": 14, fill: "none" }, g);
+  el("path", { d, stroke: color, class: "edge-line",
+    "stroke-width": e.clickable ? 1.6 : 1.2, "stroke-dasharray": e.kind === "atomic" ? "5 4" : "none",
+    "marker-end": "url(#arrowhead)", fill: "none", "stroke-linejoin": "round" }, g);
+  if (e.clickable) {
+    g.setAttribute("tabindex", 0); g.setAttribute("role", "button");
+    g.setAttribute("aria-label", byId[e.sameAs || e.id].name);
+    g.addEventListener("click", ev => { ev.stopPropagation(); select(e.sameAs || e.id); });
+    g.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(e.sameAs || e.id); } });
+  }
+}
+
+// containers first (behind), then edges, then the rest
+NODES.filter(n => n.container).forEach(drawNode);
+EDGES.forEach(drawEdge);
+NODES.filter(n => !n.container).forEach(drawNode);
+
+const legend = el("text", { x: 340, y: 640, "text-anchor": "middle", "font-size": 12, fill: "var(--muted)" }, svg);
+legend.textContent = "Purple arrow: GUI controls audio (lock / atomic)  ·  dashed: std::atomic value  ·  dashed box: planned";
+
+// roadmap
+document.getElementById("roadmap").innerHTML = ROADMAP
+  .map(r => `<span class="chip ${r.status}">${r.label}</span>`).join("");
+
+/* ===================================================================================
+   DETAIL PANEL + STEPPER
+   =================================================================================== */
+const panel = document.getElementById("panel");
+const esc = s => s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+function select(id, fromStep) {
+  const n = byId[id];
+  if (!n) return;
+  if (!fromStep) stopStepping();
+  document.querySelectorAll(".selected").forEach(x => x.classList.remove("selected"));
+  document.querySelectorAll(`[data-id="${id}"]`).forEach(x => x.classList.add("selected"));
+
+  const badges = [];
+  if (n.lane) badges.push(`<span class="badge ${n.lane === "audio" ? "audio" : "gui"}">${n.lane === "audio" ? "Audio thread" : "GUI thread"}</span>`);
+  if (n.kind && KIND_LABEL[n.kind]) badges.push(`<span class="badge ${n.kind === "runnable" ? "host" : n.kind === "planned" ? "planned" : ""}">${KIND_LABEL[n.kind]}</span>`);
+  if (n.from || n.points) badges.push(`<span class="badge">Thread crossing</span>`);
+
+  panel.innerHTML = `
+    <h2>${esc(n.name || n.title)}</h2>
+    <div class="badges">${badges.join("")}</div>
+    <dl class="meta">
+      ${n.file ? `<dt>File</dt><dd>${esc(n.file)}</dd>` : ""}
+      ${n.calledBy ? `<dt>Called by</dt><dd>${esc(n.calledBy)}</dd>` : ""}
+    </dl>
+    <p>${esc(n.text)}</p>
+    ${n.code ? `<pre><code>${esc(n.code)}</code></pre>` : ""}`;
+  try { history.replaceState(null, "", "#" + id); } catch (_) {}
+}
+
+const STEPS = NODES.filter(n => n.step).sort((a, b) => a.step - b.step).map(n => n.id);
+let stepIndex = -1;
+const stepBtn = document.getElementById("stepBtn"), prevBtn = document.getElementById("prevBtn"),
+      nextBtn = document.getElementById("nextBtn"), stepLabel = document.getElementById("stepLabel");
+
+function showStep(i) {
+  stepIndex = Math.max(0, Math.min(STEPS.length - 1, i));
+  select(STEPS[stepIndex], true);
+  stepLabel.textContent = `Step ${stepIndex + 1} of ${STEPS.length} inside processBlock()`;
+  prevBtn.disabled = stepIndex === 0;
+  nextBtn.textContent = stepIndex === STEPS.length - 1 ? "Next block" : "Next";
+}
+function stopStepping() {
+  stepIndex = -1; prevBtn.hidden = nextBtn.hidden = true; stepBtn.hidden = false; stepLabel.textContent = "";
+}
+stepBtn.addEventListener("click", () => { stepBtn.hidden = true; prevBtn.hidden = nextBtn.hidden = false; showStep(0); });
+prevBtn.addEventListener("click", () => showStep(stepIndex - 1));
+nextBtn.addEventListener("click", () => showStep(stepIndex === STEPS.length - 1 ? 0 : stepIndex + 1));
+document.addEventListener("keydown", e => {
+  if (stepIndex < 0) return;
+  if (e.key === "ArrowRight") showStep(stepIndex + 1);
+  if (e.key === "ArrowLeft") showStep(stepIndex - 1);
+});
+
+function fromHash() {
+  const id = location.hash.slice(1);
+  select(byId[id] ? id : "processor");
+}
+window.addEventListener("hashchange", fromHash);
+fromHash();
+</script>
