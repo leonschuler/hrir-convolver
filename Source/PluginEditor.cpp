@@ -3,18 +3,23 @@
 HRIRConvolverEditor::HRIRConvolverEditor (HRIRConvolverProcessor& p)
     : AudioProcessorEditor (&p), audioProcessor (p)
 {
-    auto& testSource = audioProcessor.getTestSource();
-
-    testSourceToggle.setToggleState (testSource.isEnabled(), juce::dontSendNotification);
+    // ---- Section 1: SOURCE --------------------------------------------------
+    testSourceToggle.setToggleState (audioProcessor.getTestSource().isEnabled(), juce::dontSendNotification);
     testSourceToggle.onClick = [this]
     {
         audioProcessor.getTestSource().setEnabled (testSourceToggle.getToggleState());
+        updateSourceControls();
+    };
+
+    noiseBurstsButton.onClick = [this]
+    {
+        audioProcessor.getTestSource().useNoiseBursts();
+        updateSourceControls();
     };
 
     loadTestFileButton.onClick = [this] { chooseTestFile(); };
 
-    testFileLabel.setText ("No file loaded: playing noise bursts", juce::dontSendNotification);
-    testFileLabel.setColour (juce::Label::textColourId, juce::Colours::grey);
+    // ---- Section 2: DIRECTION FILTER ---------------------------------------
 
     loadIrButton.onClick  = [this] { chooseImpulseResponse(); };
     clearIrButton.onClick = [this]
@@ -29,19 +34,53 @@ HRIRConvolverEditor::HRIRConvolverEditor (HRIRConvolverProcessor& p)
                      juce::dontSendNotification);
     irLabel.setColour (juce::Label::textColourId, juce::Colours::grey);
 
-    for (auto* c : std::initializer_list<juce::Component*> { &testSourceToggle, &loadTestFileButton, &testFileLabel,
+    for (auto* c : std::initializer_list<juce::Component*> { &testSourceToggle, &noiseBurstsButton,
+                                                             &loadTestFileButton, &testFileLabel,
                                                              &loadIrButton, &clearIrButton, &irLabel,
                                                              &inputMeter, &outputMeter })
         addAndMakeVisible (c);
 
-    setSize (520, 340);
+    updateSourceControls();
+    setSize (560, 400);
     startTimerHz (30);
+}
+
+void HRIRConvolverEditor::updateSourceControls()
+{
+    auto& testSource = audioProcessor.getTestSource();
+    const bool enabled = testSource.isEnabled();
+
+    // The two buttons only matter while the test signal is on: grey them out otherwise.
+    noiseBurstsButton.setEnabled (enabled);
+    loadTestFileButton.setEnabled (enabled);
+
+    juce::String text;
+    auto colour = juce::Colours::grey;
+
+    if (! enabled)
+        text = "Using the audio input (microphone / Logic track)";
+    else if (testSource.getFileName().isEmpty())
+        text = "Playing: noise bursts";
+    else if (testSource.getFileLengthSeconds() < 0.1)
+    {
+        // A file this short is almost certainly an impulse response, loaded with
+        // the wrong button: looped, it sounds like a constant buzz.
+        text = testSource.getFileName() + " is only "
+             + juce::String (1000.0 * testSource.getFileLengthSeconds(), 1)
+             + " ms long. Is it an IR? Use 'Load IR...' below.";
+        colour = juce::Colours::orange;
+    }
+    else
+        text = "Playing: " + testSource.getFileName() + " (looping)";
+
+    testFileLabel.setText (text, juce::dontSendNotification);
+    testFileLabel.setColour (juce::Label::textColourId, colour);
 }
 
 void HRIRConvolverEditor::chooseTestFile()
 {
     // The FileChooser must stay alive while the dialog is open, so it's a member.
-    fileChooser = std::make_unique<juce::FileChooser> ("Choose a dry test sound",
+    fileChooser = std::make_unique<juce::FileChooser> ("Choose a sound to play (dry, e.g. speech or music)",
                                                        juce::File{}, "*.wav;*.aif;*.aiff;*.flac");
 
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
@@ -52,14 +91,15 @@ void HRIRConvolverEditor::chooseTestFile()
                                       return;   // user cancelled
 
                                   const auto error = audioProcessor.getTestSource().loadFile (file);
-                                  testFileLabel.setText (error.isEmpty() ? "Looping: " + file.getFileName() : error,
-                                                         juce::dontSendNotification);
+                                  updateSourceControls();
+                                  if (error.isNotEmpty())
+                                      testFileLabel.setText (error, juce::dontSendNotification);
                               });
 }
 
 void HRIRConvolverEditor::chooseImpulseResponse()
 {
-    fileChooser = std::make_unique<juce::FileChooser> ("Choose an impulse response",
+    fileChooser = std::make_unique<juce::FileChooser> ("Choose an impulse response (mono IR or stereo HRIR)",
                                                        juce::File{}, "*.wav;*.aif;*.aiff;*.flac");
 
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
@@ -92,6 +132,24 @@ void HRIRConvolverEditor::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (14.0f));
     g.drawText ("Task 2c: stereo convolution (one convolver per ear)", 20, 45, getWidth() - 40, 20,
                 juce::Justification::centredLeft);
+
+    // Section headings (positions come from resized()).
+    auto drawHeading = [&g] (juce::Rectangle<int> r, const juce::String& title, const juce::String& hint)
+    {
+        g.setColour (juce::Colours::white);
+        g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+        g.drawText (title, r, juce::Justification::centredLeft);
+        g.setColour (juce::Colours::grey);
+        g.setFont (juce::FontOptions (13.0f));
+        g.drawText (hint, r.withTrimmedLeft (juce::GlyphArrangement::getStringWidthInt (
+                                                 juce::Font (juce::FontOptions (15.0f, juce::Font::bold)), title) + 10),
+                    juce::Justification::centredLeft);
+    };
+    drawHeading (sourceHeading, "1  SOURCE", "what you hear");
+    drawHeading (filterHeading, "2  DIRECTION FILTER (IR / HRIR)", "where it comes from");
+
+    g.setColour (juce::Colours::white.withAlpha (0.12f));
+    g.drawHorizontalLine (filterHeading.getY() - 8, 20.0f, (float) getWidth() - 20.0f);
 }
 
 void HRIRConvolverEditor::resized()
@@ -99,13 +157,22 @@ void HRIRConvolverEditor::resized()
     auto area = getLocalBounds().reduced (20);
     area.removeFromTop (60);   // space for the title
 
+    // Section 1: SOURCE
+    sourceHeading = area.removeFromTop (22);
+    area.removeFromTop (4);
     testSourceToggle.setBounds (area.removeFromTop (28));
     area.removeFromTop (6);
 
     auto fileRow = area.removeFromTop (28);
+    noiseBurstsButton.setBounds (fileRow.removeFromLeft (110));
+    fileRow.removeFromLeft (4);
     loadTestFileButton.setBounds (fileRow.removeFromLeft (140));
-    fileRow.removeFromLeft (10);
-    testFileLabel.setBounds (fileRow);
+    area.removeFromTop (2);
+    testFileLabel.setBounds (area.removeFromTop (24));   // own row: room for warnings
+    area.removeFromTop (22);
+
+    // Section 2: DIRECTION FILTER
+    filterHeading = area.removeFromTop (22);
     area.removeFromTop (6);
 
     auto irRow = area.removeFromTop (28);

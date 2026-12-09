@@ -32,7 +32,23 @@ juce::String TestSource::loadFile (const juce::File& file)
     }
     // 'mono' now holds the OLD audio and is freed here, on the GUI thread
     // (never free memory on the audio thread).
+    fileName = file.getFileName();
+    fileLengthSeconds = numSamples / sampleRate.load();
     return {};
+}
+
+void TestSource::useNoiseBursts()
+{
+    // Same pattern as loadFile: swap in an EMPTY buffer under the lock,
+    // the old audio is freed here on the GUI thread. Empty = noise bursts.
+    juce::AudioBuffer<float> empty;
+    {
+        const juce::SpinLock::ScopedLockType lock (swapLock);
+        std::swap (fileAudio, empty);
+        filePosition = 0;
+    }
+    fileName.clear();
+    fileLengthSeconds = 0.0;
 }
 
 void TestSource::render (juce::AudioBuffer<float>& buffer)

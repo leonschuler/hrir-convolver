@@ -245,9 +245,9 @@ std::copy (overlap.begin(), overlap.begin() + numSamples, output); // finished s
     startTimerHz (30);
 }` },
   { id: "buttons", kind: "runnable", lane: "gui", x: 400, y: 262, w: 220, h: 44,
-    title: "Test + IR buttons",
+    title: "Source + IR buttons",
     name: "onClick lambdas", file: "Source/PluginEditor.cpp", calledBy: "JUCE, when you click",
-    text: "The toggle switches the test signal on or off (an atomic bool). 'Load test file' reads a sound for the TestSource. 'Load IR' reads an impulse response (AudioFileLoader: read + resample, max 3 s) and hands it to both Convolvers (left and right ear), each of which builds a complete new FFT engine on the GUI thread and swaps it in under a lock.",
+    text: "The window has two sections. 1 SOURCE (what you hear): the toggle switches the test signal on or off (an atomic bool); 'Noise bursts' drops the file (useNoiseBursts swaps in an empty buffer); 'Load sound file' reads a sound for the TestSource. A file shorter than 100 ms gets an orange warning, because it is probably an IR loaded with the wrong button. 2 DIRECTION FILTER: 'Load IR' reads an impulse response (AudioFileLoader: read + resample, max 3 s) and hands it to both Convolvers (left and right ear), each of which builds a complete new FFT engine on the GUI thread and swaps it in under a lock.",
     code: `testSourceToggle.onClick = [this]
 {
     audioProcessor.getTestSource().setEnabled (testSourceToggle.getToggleState());

@@ -19,6 +19,11 @@ public:
 
     // ===== Called by our code: GUI thread =================================
     juce::String loadFile (const juce::File& file);   // returns an error message, or "" on success
+    void useNoiseBursts();                            // forget the file, back to noise bursts
+
+    // What is playing (GUI thread only): empty name = noise bursts.
+    juce::String getFileName() const        { return fileName; }
+    double getFileLengthSeconds() const     { return fileLengthSeconds; }
 
     // ===== Called by our code: any thread (atomic) ========================
     void setEnabled (bool shouldBeEnabled)  { enabled = shouldBeEnabled; }
@@ -31,6 +36,8 @@ private:
 
     juce::SpinLock swapLock;
     juce::AudioBuffer<float> fileAudio;   // mono, empty = use noise bursts
+    juce::String fileName;                // GUI thread only
+    double fileLengthSeconds = 0.0;       // GUI thread only
     int filePosition  = 0;
     int burstPosition = 0;
     juce::Random random;

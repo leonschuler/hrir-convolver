@@ -19,20 +19,28 @@ private:
     void timerCallback() override;           // 30x per second: update the meters
 
     // ===== Called by our code =============================================
-    void chooseTestFile();                   // opens the file dialog (load test file button)
+    void chooseTestFile();                   // opens the file dialog (load sound file button)
     void chooseImpulseResponse();            // opens the file dialog (load IR button)
+    void updateSourceControls();             // label text + greyed-out state of section 1
 
     // ===== Members ========================================================
     HRIRConvolverProcessor& audioProcessor;  // access to the audio side
 
+    // Section 1: SOURCE (what you hear)
     juce::ToggleButton testSourceToggle   { "Use test signal instead of input" };
-    juce::TextButton   loadTestFileButton { "Load test file..." };
+    juce::TextButton   noiseBurstsButton  { "Noise bursts" };
+    juce::TextButton   loadTestFileButton { "Load sound file..." };
     juce::Label        testFileLabel;
+
+    // Section 2: DIRECTION FILTER (where it comes from)
     juce::TextButton   loadIrButton { "Load IR..." };
     juce::TextButton   clearIrButton { "Clear" };
     juce::Label        irLabel;
     LevelMeter         inputMeter  { "IN" };
     LevelMeter         outputMeter { "OUT" };
+
+    // Where paint() draws the two section headings (set in resized()).
+    juce::Rectangle<int> sourceHeading, filterHeading;
 
     std::unique_ptr<juce::FileChooser> fileChooser;
 
