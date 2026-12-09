@@ -13,6 +13,8 @@ HRIRConvolverProcessor::HRIRConvolverProcessor()
       parameters (*this, nullptr, "HRIRConvolver", createParameters())
 {
     azimuth     = parameters.getRawParameterValue ("azimuth");
+    distance    = parameters.getRawParameterValue ("distance");
+    keepLoudness = parameters.getRawParameterValue ("keepLoudness");
     rt60        = parameters.getRawParameterValue ("rt60");
     reverbLevel = parameters.getRawParameterValue ("reverbLevel");
 
@@ -28,11 +30,32 @@ juce::AudioProcessorValueTreeState::ParameterLayout HRIRConvolverProcessor::crea
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
 
+    // RULES FOR PARAMETERS (or Logic's automation breaks):
+    // Logic identifies a parameter by its POSITION in the plugin's parameter list, not by
+    // its ID. JUCE orders that list by the version hint (the number in ParameterID { "id", N }),
+    // then by a hash of the ID. So:
+    //   1. Never change or remove an existing ID or its version hint.
+    //   2. A new parameter gets a version hint HIGHER than every existing one.
+    // Then old parameters keep their positions and new ones are appended at the end.
+    //   hint 1: rt60, reverbLevel, azimuth (in that order)   hint 2: distance, keepLoudness
+
     // Whole degrees, like the HRIR set (one HRIR per degree).
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "azimuth", 1 }, "Direction",
         juce::NormalisableRange<float> (0.0f, 359.0f, 1.0f), 0.0f,
         juce::AudioParameterFloatAttributes().withLabel (juce::String::fromUTF8 ("\u00b0"))));
+
+    // Distance: 1 m = the level as it is (gain 1). The skew gives the near range more of the slider.
+    juce::NormalisableRange<float> distanceRange (0.3f, 20.0f, 0.01f);
+    distanceRange.setSkewForCentre (2.0f);
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "distance", 2 }, "Distance", distanceRange, 1.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("m")));
+
+    // Pure 1/r makes far sources almost inaudible (4 m = -12 dB). In a mix you want the
+    // DISTANCE, not a fader move, so by default the total level is kept constant.
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "keepLoudness", 2 }, "Keep loudness", true));
 
     // Reverb time: a small room is ~0.3 s, a living room ~0.5 s, a concert hall ~2 s.
     // The skew gives the short times more of the slider.
@@ -61,6 +84,8 @@ void HRIRConvolverProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
 
     reverbScratch.setSize (3, samplesPerBlock);
     reverbGain.reset (sampleRate, 0.05);                 // level changes glide over 50 ms
+    directGain.reset (sampleRate, 0.05);
+    directGain.setCurrentAndTargetValue (1.0f / distance->load());   // glides to the exact value in the first block
     rebuildReverbIfNeeded();
 
     // The IRs were resampled for the old sample rate (e.g. Logic switched from 48 to 44.1 kHz):
@@ -173,10 +198,41 @@ void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     convolverRight.process (source, buffer.getWritePointer (1), numSamples, direction);
     convolverLeft.process  (source, buffer.getWritePointer (0), numSamples, direction);
 
+    // ROOM, step 2: distance. The direct sound follows the 1/r law (inverse distance law):
+    // twice as far = half the pressure = -6 dB. The late reverb does NOT change: in a room
+    // it fills the whole space evenly. So the direct-to-reverb ratio falls with distance,
+    // and that ratio is the strongest cue our ears use to judge how far away a sound is.
+    const float level  = reverbLevel->load();
+    const float direct = 1.0f / distance->load();                                  // 1/r
+    const float room   = level <= -59.9f ? 0.0f : juce::Decibels::decibelsToGain (level);
+
+    // "Keep loudness": scale direct AND reverb by the same factor so the total energy
+    // stays what it is at 1 m. The ratio direct/room (the distance cue) is untouched.
+    //   energy at 1 m:  1^2      + room^2
+    //   energy at r:    direct^2 + room^2
+    float makeUp = 1.0f;
+    if (keepLoudness->load() > 0.5f)
+        makeUp = std::sqrt ((1.0f + room * room) / (direct * direct + room * room));
+
+    directGain.setTargetValue (direct * makeUp);
+    if (directGain.isSmoothing())
+    {
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float gain = directGain.getNextValue();
+            buffer.setSample (0, i, gain * buffer.getSample (0, i));
+            buffer.setSample (1, i, gain * buffer.getSample (1, i));
+        }
+    }
+    else
+    {
+        buffer.applyGain (0, 0, numSamples, directGain.getTargetValue());
+        buffer.applyGain (1, 0, numSamples, directGain.getTargetValue());
+    }
+
     // The late reverb: the SAME for every direction (it's diffuse), so it is simply
     // added on top of the direct sound. -60 dB = off (saves CPU).
-    const float level = reverbLevel->load();
-    reverbGain.setTargetValue (level <= -59.9f ? 0.0f : juce::Decibels::decibelsToGain (level));
+    reverbGain.setTargetValue (room * makeUp);
 
     if (reverbGain.getCurrentValue() == 0.0f && reverbGain.getTargetValue() == 0.0f)
     {

@@ -54,6 +54,11 @@ HRIRConvolverEditor::HRIRConvolverEditor (HRIRConvolverProcessor& p)
         addAndMakeVisible (label);
         addAndMakeVisible (slider);
     };
+    setUpRoomSlider (distanceLabel, "Distance", distanceSlider, "distance", distanceAttachment);
+    distanceSlider.setTextValueSuffix (" m");
+    addAndMakeVisible (keepLoudnessToggle);
+    keepLoudnessAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+        audioProcessor.parameters, "keepLoudness", keepLoudnessToggle);
     setUpRoomSlider (rt60Label, "Reverb time", rt60Slider, "rt60", rt60Attachment);
     setUpRoomSlider (reverbLevelLabel, "Reverb level", reverbLevelSlider, "reverbLevel", reverbLevelAttachment);
     rt60Slider.setTextValueSuffix (" s");
@@ -71,7 +76,7 @@ HRIRConvolverEditor::HRIRConvolverEditor (HRIRConvolverProcessor& p)
 
     updateSourceControls();
     updateDirectionControls();
-    setSize (560, 590);
+    setSize (560, 650);
     startTimerHz (30);
 }
 
@@ -184,7 +189,7 @@ void HRIRConvolverEditor::paint (juce::Graphics& g)
 
     g.setColour (juce::Colours::grey);
     g.setFont (juce::FontOptions (14.0f));
-    g.drawText ("HRIR direction (Task 3) + room: late reverb tail", 20, 45, getWidth() - 40, 20,
+    g.drawText ("HRIR direction (Task 3) + room: distance, late reverb", 20, 45, getWidth() - 40, 20,
                 juce::Justification::centredLeft);
 
     // Section headings (positions come from resized()).
@@ -201,7 +206,7 @@ void HRIRConvolverEditor::paint (juce::Graphics& g)
     };
     drawHeading (sourceHeading, "1  SOURCE", "what you hear");
     drawHeading (filterHeading, "2  DIRECTION FILTER (IR / HRIR)", "where it comes from");
-    drawHeading (roomHeading, "3  ROOM", "late reverb, the same from every direction");
+    drawHeading (roomHeading, "3  ROOM", "distance and late reverb");
 
     g.setColour (juce::Colours::white.withAlpha (0.12f));
     g.drawHorizontalLine (filterHeading.getY() - 8, 20.0f, (float) getWidth() - 20.0f);
@@ -248,12 +253,19 @@ void HRIRConvolverEditor::resized()
     // Section 3: ROOM
     roomHeading = area.removeFromTop (22);
     area.removeFromTop (6);
-    for (auto [label, slider] : { std::pair { &rt60Label, &rt60Slider }, std::pair { &reverbLevelLabel, &reverbLevelSlider } })
+    for (auto [label, slider] : { std::pair { &distanceLabel, &distanceSlider }, std::pair { &rt60Label, &rt60Slider },
+                                  std::pair { &reverbLevelLabel, &reverbLevelSlider } })
     {
         auto row = area.removeFromTop (28);
         label->setBounds (row.removeFromLeft (100));
         slider->setBounds (row);
         area.removeFromTop (4);
+
+        if (slider == &distanceSlider)                    // the toggle belongs to distance
+        {
+            keepLoudnessToggle.setBounds (area.removeFromTop (24).withTrimmedLeft (100));
+            area.removeFromTop (4);
+        }
     }
 
     area.removeFromTop (30);

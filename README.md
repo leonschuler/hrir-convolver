@@ -119,7 +119,8 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
 5. HRIR dataset (SOFA), direction slider, real-time HRIR exchange (3a–c) ✅
 6. Crossfade on HRIR exchange (3d) ✅
 7. Room, step 1: synthetic late reverb tail, decorrelated per ear (RT60 + level) ✅
-8. Extensions: distance, early reflections (image source), 2D drag pad, OSC head tracking
+8. Room, step 2: distance (direct sound 1/r, reverb stays; optional "Keep loudness") ✅
+9. Extensions: early reflections (image source), 2D drag pad, OSC head tracking
 
 ## Contributing
 

@@ -41,9 +41,13 @@ private:
     juce::Label        directionLabel;
     juce::Slider       directionSlider;      // Task 3b: 0..359 degrees
     juce::Label        directionHint;
+    juce::Label        distanceLabel;
+    juce::Slider       distanceSlider;       // Room step 2
+    juce::ToggleButton keepLoudnessToggle { "Keep loudness (distance changes only the direct/reverb ratio)" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keepLoudnessAttachment;
     // Connects the slider to the "azimuth" parameter (both ways). Declared after the slider,
     // so it is destroyed first (members are destroyed in reverse order).
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> directionAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> directionAttachment, distanceAttachment;
 
     // Section 3: ROOM (late reverb tail)
     juce::Label  rt60Label, reverbLevelLabel;

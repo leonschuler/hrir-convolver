@@ -66,6 +66,8 @@ public:
 
     // The plugin's parameters: what Logic can automate and saves with the project.
     //   "azimuth":     source direction in degrees, 0 = front, 90 = left, 180 = back, 270 = right.
+    //   "distance":    source distance in metres (direct sound gets quieter, reverb stays)
+    //   "keepLoudness": distance changes only the direct-to-reverb ratio, not the total level
     //   "rt60":        reverb time in seconds (how long the room rings)
     //   "reverbLevel": reverb tail level in dB, relative to the source (-60 = off)
     // The GUI slider is connected to it; the audio thread reads it once per block.
@@ -80,6 +82,9 @@ private:
     Convolver  convolverRight;
     std::atomic<double> currentSampleRate { 48000.0 };
     std::atomic<float>* azimuth = nullptr;              // points into 'parameters' (lock-free to read)
+    std::atomic<float>* distance = nullptr;
+    std::atomic<float>* keepLoudness = nullptr;         // bool parameter: 0 or 1
+    juce::SmoothedValue<float> directGain;              // 1/distance, gliding (no clicks)
 
     // Room, step 1: the late reverb tail, in parallel to the HRIR convolution.
     PartitionedConvolver reverb;
