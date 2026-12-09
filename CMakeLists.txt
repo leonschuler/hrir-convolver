@@ -36,7 +36,9 @@ target_compile_features(HRIRConvolver PRIVATE cxx_std_20)
 target_compile_definitions(HRIRConvolver PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
-    JUCE_VST3_CAN_REPLACE_VST2=0)
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    # Where the repo is, so file dialogs can start in hrir-data/ and test-data/ (convenience for testing).
+    HRIR_PROJECT_DIR="${CMAKE_SOURCE_DIR}")
 
 target_link_libraries(HRIRConvolver
     PRIVATE

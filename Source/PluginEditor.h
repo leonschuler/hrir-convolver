@@ -23,6 +23,7 @@ private:
     void chooseImpulseResponse();            // opens the file dialog (load IR button)
     void updateSourceControls();             // label text + greyed-out state of section 1
     void updateDirectionControls();          // direction slider only makes sense with a SOFA set
+    juce::File startFolderFor (const juce::String& projectSubfolder) const;   // where a file dialog opens
 
     // ===== Members ========================================================
     HRIRConvolverProcessor& audioProcessor;  // access to the audio side
@@ -47,6 +48,7 @@ private:
     juce::Rectangle<int> sourceHeading, filterHeading;
 
     std::unique_ptr<juce::FileChooser> fileChooser;
+    juce::File lastIrFolder, lastSoundFolder;   // file dialogs reopen where you last picked a file
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HRIRConvolverEditor)
 };

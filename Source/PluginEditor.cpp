@@ -60,6 +60,14 @@ HRIRConvolverEditor::HRIRConvolverEditor (HRIRConvolverProcessor& p)
     startTimerHz (30);
 }
 
+juce::File HRIRConvolverEditor::startFolderFor (const juce::String& projectSubfolder) const
+{
+    // First time: the folder inside the repo (path baked in by CMake), if it exists.
+    // Otherwise the user's home folder.
+    const auto folder = juce::File (HRIR_PROJECT_DIR).getChildFile (projectSubfolder);
+    return folder.isDirectory() ? folder : juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+}
+
 void HRIRConvolverEditor::updateDirectionControls()
 {
     // One IR file has no directions to choose from: grey the slider out.
@@ -107,7 +115,8 @@ void HRIRConvolverEditor::chooseTestFile()
 {
     // The FileChooser must stay alive while the dialog is open, so it's a member.
     fileChooser = std::make_unique<juce::FileChooser> ("Choose a sound to play (dry, e.g. speech or music)",
-                                                       juce::File{}, "*.wav;*.aif;*.aiff;*.flac");
+                                                       lastSoundFolder.isDirectory() ? lastSoundFolder
+                                                                                     : startFolderFor ("test-data"), "*.wav;*.aif;*.aiff;*.flac");
 
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& chooser)
@@ -116,6 +125,7 @@ void HRIRConvolverEditor::chooseTestFile()
                                   if (file == juce::File{})
                                       return;   // user cancelled
 
+                                  lastSoundFolder = file.getParentDirectory();
                                   const auto error = audioProcessor.getTestSource().loadFile (file);
                                   updateSourceControls();
                                   if (error.isNotEmpty())
@@ -126,7 +136,8 @@ void HRIRConvolverEditor::chooseTestFile()
 void HRIRConvolverEditor::chooseImpulseResponse()
 {
     fileChooser = std::make_unique<juce::FileChooser> ("Choose an impulse response (WAV) or an HRIR set (SOFA)",
-                                                       juce::File{}, "*.wav;*.aif;*.aiff;*.flac;*.sofa");
+                                                       lastIrFolder.isDirectory() ? lastIrFolder
+                                                                                  : startFolderFor ("hrir-data"), "*.wav;*.aif;*.aiff;*.flac;*.sofa");
 
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& chooser)
@@ -135,6 +146,7 @@ void HRIRConvolverEditor::chooseImpulseResponse()
                                   if (file == juce::File{})
                                       return;   // user cancelled
 
+                                  lastIrFolder = file.getParentDirectory();
                                   irLabel.setText (audioProcessor.loadImpulseResponse (file),
                                                    juce::dontSendNotification);
                                   updateDirectionControls();
