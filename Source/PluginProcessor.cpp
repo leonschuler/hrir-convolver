@@ -8,11 +8,23 @@ HRIRConvolverProcessor::HRIRConvolverProcessor()
     // one stereo output (left ear, right ear).
     : AudioProcessor (BusesProperties()
                           .withInput  ("Input",  juce::AudioChannelSet::mono(),   true)
-                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      parameters (*this, nullptr, "HRIRConvolver", createParameters())
 {
+    azimuth = parameters.getRawParameterValue ("azimuth");
+
     // In the Standalone app, play the test signal by default (no mic needed).
     // In Logic, start with the real track input.
     testSource.setEnabled (juce::JUCEApplicationBase::isStandaloneApp());
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout HRIRConvolverProcessor::createParameters()
+{
+    // Whole degrees, like the HRIR set (one HRIR per degree).
+    return { std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "azimuth", 1 }, "Direction",
+        juce::NormalisableRange<float> (0.0f, 359.0f, 1.0f), 0.0f,
+        juce::AudioParameterFloatAttributes().withLabel (juce::String::fromUTF8 ("\u00b0"))) };
 }
 
 void HRIRConvolverProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -23,6 +35,37 @@ void HRIRConvolverProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
     testSource.prepare (sampleRate);
     convolverLeft.prepare (samplesPerBlock);
     convolverRight.prepare (samplesPerBlock);
+
+    // The IRs were resampled for the old sample rate (e.g. Logic switched from 48 to 44.1 kHz):
+    // load the file again. Allowed here: prepareToPlay is not the real-time audio callback.
+    if (irFile.existsAsFile() && std::abs (irFileSampleRate - sampleRate) > 0.5)
+        loadImpulseResponse (irFile);
+}
+
+void HRIRConvolverProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    // Parameters + the loaded file's path, as XML, into the Logic project.
+    auto state = parameters.copyState();
+    state.setProperty ("irFile", irFile.getFullPathName(), nullptr);
+    if (auto xml = state.createXml())
+        copyXmlToBinary (*xml, destData);
+}
+
+void HRIRConvolverProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    // Called when Logic opens a project: restore the parameters, then reload the file.
+    auto xml = getXmlFromBinary (data, sizeInBytes);
+    if (xml == nullptr || ! xml->hasTagName (parameters.state.getType()))
+        return;
+
+    auto state = juce::ValueTree::fromXml (*xml);
+    const juce::File savedFile (state.getProperty ("irFile").toString());
+    parameters.replaceState (state);
+
+    if (savedFile.existsAsFile())
+        loadImpulseResponse (savedFile);
+    else if (savedFile.getFullPathName().isNotEmpty())
+        irStatus = "File not found: " + savedFile.getFullPathName();
 }
 
 bool HRIRConvolverProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -73,7 +116,7 @@ void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     // TASK 3c: pick the HRIR for the current direction. With a SOFA set loaded, each
     // convolver holds 360 HRIRs, one per degree; read the direction ONCE so both ears
     // use the same one. (A single IR file ignores the index.)
-    const int direction = juce::roundToInt (azimuth.load()) % 360;
+    const int direction = juce::roundToInt (azimuth->load()) % 360;
 
     const float* source = buffer.getReadPointer (0);
     convolverRight.process (source, buffer.getWritePointer (1), numSamples, direction);
@@ -98,9 +141,17 @@ void HRIRConvolverProcessor::clearImpulseResponse()
 {
     convolverLeft.clearImpulseResponse();
     convolverRight.clearImpulseResponse();
+    irFile = juce::File();
+    irStatus = "No IR loaded: passthrough";
 }
 
 juce::String HRIRConvolverProcessor::loadImpulseResponse (const juce::File& file)
+{
+    irStatus = loadFile (file);
+    return irStatus;
+}
+
+juce::String HRIRConvolverProcessor::loadFile (const juce::File& file)
 {
     // Task 3a: an HRIR dataset. Each ear's convolver gets all 360 HRIRs at once.
     if (file.hasFileExtension ("sofa"))
@@ -112,6 +163,7 @@ juce::String HRIRConvolverProcessor::loadImpulseResponse (const juce::File& file
         const int length = (int) sofa.left.front().size();
         convolverLeft.setImpulseResponses (std::move (sofa.left));
         convolverRight.setImpulseResponses (std::move (sofa.right));
+        rememberFile (file);
 
         return "HRIR set: " + file.getFileName() + "  (" + juce::String (sofa.numMeasuredDirections)
              + " measured directions, " + juce::String (length) + " samples)";
@@ -133,6 +185,7 @@ juce::String HRIRConvolverProcessor::loadImpulseResponse (const juce::File& file
     const int rightChannel = audio.getNumChannels() > 1 ? 1 : 0;
     convolverLeft.setImpulseResponse  (audio.getReadPointer (0), length);
     convolverRight.setImpulseResponse (audio.getReadPointer (rightChannel), length);
+    rememberFile (file);
 
     juce::String message = "IR: " + file.getFileName() + "  (" + juce::String (length) + " samples, "
                          + juce::String (1000.0 * length / currentSampleRate.load(), 0) + " ms, "
@@ -142,6 +195,12 @@ juce::String HRIRConvolverProcessor::loadImpulseResponse (const juce::File& file
     if (loaded.wasTruncated)
         message << ", cut to 3 s";
     return message;
+}
+
+void HRIRConvolverProcessor::rememberFile (const juce::File& file)
+{
+    irFile = file;                                   // saved with the project
+    irFileSampleRate = currentSampleRate.load();     // reload if the rate changes
 }
 
 juce::AudioProcessorEditor* HRIRConvolverProcessor::createEditor()

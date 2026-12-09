@@ -43,9 +43,10 @@ public:
     const juce::String getProgramName (int) override    { return {}; }
     void changeProgramName (int, const juce::String&) override {}
 
-    // Saving/restoring plugin settings inside a Logic project (later).
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
+    // Saving/restoring plugin settings inside a Logic project:
+    // the parameters (direction) and which IR / SOFA file was loaded.
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
 
     // ===== Called by our code (the editor) ================================
     TestSource& getTestSource()                         { return testSource; }
@@ -59,11 +60,12 @@ public:
     void clearImpulseResponse();
     int getImpulseResponseLength() const;
     int getNumDirections() const          { return convolverLeft.getNumImpulseResponses(); }
+    juce::String getImpulseResponseStatus() const { return irStatus; }   // text for the GUI label
 
-    // Task 3b: source direction in degrees, 0 = front, 90 = left, 180 = back, 270 = right.
-    // Written by the GUI (later also by OSC), read by the audio thread once per block.
-    void setAzimuth (float degrees)       { azimuth = degrees; }
-    float getAzimuth() const              { return azimuth; }
+    // The plugin's parameters: what Logic can automate and saves with the project.
+    //   "azimuth": source direction in degrees, 0 = front, 90 = left, 180 = back, 270 = right.
+    // The GUI slider is connected to it; the audio thread reads it once per block.
+    juce::AudioProcessorValueTreeState parameters;
 
 private:
     // ===== Members ========================================================
@@ -73,7 +75,16 @@ private:
     Convolver  convolverLeft;
     Convolver  convolverRight;
     std::atomic<double> currentSampleRate { 48000.0 };
-    std::atomic<float>  azimuth { 0.0f };
+    std::atomic<float>* azimuth = nullptr;              // points into 'parameters' (lock-free to read)
+
+    // Message thread only: which file is loaded, and at which sample rate it was resampled.
+    juce::File irFile;
+    double irFileSampleRate = 0.0;
+    juce::String irStatus { "No IR loaded: passthrough" };
+
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameters();
+    juce::String loadFile (const juce::File& file);      // does the loading, returns the status text
+    void rememberFile (const juce::File& file);
 
     // Peak levels of the last block, written by the audio thread and read by the GUI.
     // std::atomic makes this safe across the two threads.

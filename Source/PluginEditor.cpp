@@ -29,22 +29,19 @@ HRIRConvolverEditor::HRIRConvolverEditor (HRIRConvolverProcessor& p)
         updateDirectionControls();
     };
 
-    // Task 3b: the direction slider. Moving it only writes one atomic float in the processor;
-    // the audio thread picks the matching HRIR at the start of its next block.
+    // Task 3b: the direction slider, attached to the "azimuth" parameter. Moving it sets the
+    // parameter (one atomic float); Logic's automation moves the slider the other way round.
+    // The audio thread picks the matching HRIR at the start of its next block.
     directionLabel.setText ("Direction", juce::dontSendNotification);
-    directionSlider.setRange (0.0, 359.0, 1.0);
     directionSlider.setTextValueSuffix (juce::String::fromUTF8 ("\u00b0"));
     directionSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 56, 24);
-    directionSlider.setValue (audioProcessor.getAzimuth(), juce::dontSendNotification);
-    directionSlider.onValueChange = [this] { audioProcessor.setAzimuth ((float) directionSlider.getValue()); };
+    directionAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        audioProcessor.parameters, "azimuth", directionSlider);
     directionHint.setText (juce::String::fromUTF8 ("0\u00b0 front, 90\u00b0 left, 180\u00b0 back, 270\u00b0 right"),
                            juce::dontSendNotification);
     directionHint.setColour (juce::Label::textColourId, juce::Colours::grey);
 
-    irLabel.setText (audioProcessor.getImpulseResponseLength() > 0
-                         ? "IR loaded (" + juce::String (audioProcessor.getImpulseResponseLength()) + " samples)"
-                         : "No IR loaded: passthrough",
-                     juce::dontSendNotification);
+    irLabel.setText (audioProcessor.getImpulseResponseStatus(), juce::dontSendNotification);
     irLabel.setColour (juce::Label::textColourId, juce::Colours::grey);
 
     for (auto* c : std::initializer_list<juce::Component*> { &testSourceToggle, &noiseBurstsButton,

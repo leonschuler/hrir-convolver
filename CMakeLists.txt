@@ -1,12 +1,20 @@
 # HRIR Convolver - build script
 # Build:  see README (macOS / Windows / Linux)
 cmake_minimum_required(VERSION 3.22)
-project(HRIR_CONVOLVER VERSION 0.1.0)
+project(HRIR_CONVOLVER VERSION 0.2.0)   # bump when the AU changes, so Logic rescans it
 
 # Write build/compile_commands.json so editors (clangd in VS Code) know the include paths.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Pull in JUCE (git submodule in libs/JUCE). This gives us juce_add_plugin().
+# On macOS, copy the AU/VST3 into ~/Library/Audio/Plug-Ins after every build, so Logic sees the
+# latest version. Off elsewhere (on Windows that folder needs admin rights).
+if (APPLE)
+    set(HRIR_INSTALL_PLUGIN TRUE)
+else()
+    set(HRIR_INSTALL_PLUGIN FALSE)
+endif()
+
 add_subdirectory(libs/JUCE)
 include(cmake/mysofa.cmake)   # reads SOFA HRIR datasets (Task 3)
 
@@ -20,7 +28,7 @@ juce_add_plugin(HRIRConvolver
     PRODUCT_NAME "HRIR Convolver"
     MICROPHONE_PERMISSION_ENABLED TRUE  # macOS blocks the mic for apps that don't declare this (ignored elsewhere)
     MICROPHONE_PERMISSION_TEXT "Lets the standalone app use the microphone as the sound source."
-    COPY_PLUGIN_AFTER_BUILD FALSE)      # set TRUE later to auto-install the AU for Logic
+    COPY_PLUGIN_AFTER_BUILD ${HRIR_INSTALL_PLUGIN})  # macOS: every build installs the AU for Logic
 
 target_sources(HRIRConvolver PRIVATE
     Source/PluginProcessor.cpp
