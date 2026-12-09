@@ -102,6 +102,8 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
 | `Source/LevelMeter.*` | The IN/OUT level meters |
 | `Source/AudioFileLoader.*` | Reads WAV/AIFF/FLAC and resamples to the device rate |
 | `Source/Convolver.*` | FFT convolution with Overlap-Add (Task 2); holds a bank of IRs, one per direction (Task 3) |
+| `Source/PartitionedConvolver.*` | Uniformly partitioned convolution for long IRs (Task 2d) |
+| `Source/ReverbTail.*` | Generates the synthetic late reverb, one decorrelated tail per ear |
 | `Source/SofaLoader.*` | Reads SOFA HRIR datasets into 360 HRIR pairs, one per degree (Task 3a) |
 | `cmake/mysofa.cmake` | Builds [libmysofa](https://github.com/hoene/libmysofa) (`libs/libmysofa`) and zlib if needed |
 | `tests/ConvolverTests.cpp` | Checks the Convolver against direct convolution |
@@ -113,10 +115,11 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
 1. Passthrough plugin (Task 1) ✅
 2. Mono Overlap-Add FFT convolution + IR load button (Task 2a, 2b) ✅
 3. Stereo / HRIR convolution, one convolver per ear (2c) ✅
-4. Uniformly partitioned convolution for long IRs (2d)
+4. Uniformly partitioned convolution for long IRs (2d) ✅ (used for the reverb tail)
 5. HRIR dataset (SOFA), direction slider, real-time HRIR exchange (3a–c) ✅
 6. Crossfade on HRIR exchange (3d) ✅
-7. Extensions: 2D drag pad, distance via direct/reverb mix, room IR path
+7. Room, step 1: synthetic late reverb tail, decorrelated per ear (RT60 + level) ✅
+8. Extensions: distance, early reflections (image source), 2D drag pad, OSC head tracking
 
 ## Contributing
 

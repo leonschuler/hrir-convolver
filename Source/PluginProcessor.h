@@ -3,12 +3,14 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "TestSource.h"
 #include "Convolver.h"
+#include "PartitionedConvolver.h"
 #include <atomic>
 
 // The "audio side" of the plugin.
 // The host (Logic, or the Standalone app) calls processBlock() over and over,
 // each time handing us a small buffer of audio (e.g. 512 samples) to process.
-class HRIRConvolverProcessor final : public juce::AudioProcessor
+class HRIRConvolverProcessor final : public juce::AudioProcessor,
+                                     private juce::Timer
 {
 public:
     HRIRConvolverProcessor();
@@ -63,7 +65,9 @@ public:
     juce::String getImpulseResponseStatus() const { return irStatus; }   // text for the GUI label
 
     // The plugin's parameters: what Logic can automate and saves with the project.
-    //   "azimuth": source direction in degrees, 0 = front, 90 = left, 180 = back, 270 = right.
+    //   "azimuth":     source direction in degrees, 0 = front, 90 = left, 180 = back, 270 = right.
+    //   "rt60":        reverb time in seconds (how long the room rings)
+    //   "reverbLevel": reverb tail level in dB, relative to the source (-60 = off)
     // The GUI slider is connected to it; the audio thread reads it once per block.
     juce::AudioProcessorValueTreeState parameters;
 
@@ -76,6 +80,19 @@ private:
     Convolver  convolverRight;
     std::atomic<double> currentSampleRate { 48000.0 };
     std::atomic<float>* azimuth = nullptr;              // points into 'parameters' (lock-free to read)
+
+    // Room, step 1: the late reverb tail, in parallel to the HRIR convolution.
+    PartitionedConvolver reverb;
+    std::atomic<float>* rt60 = nullptr;
+    std::atomic<float>* reverbLevel = nullptr;
+    juce::SmoothedValue<float> reverbGain;              // fades level changes (no zipper noise)
+    juce::AudioBuffer<float> reverbScratch;             // 3 channels: dry source, tail L, tail R
+    bool reverbWasOff = true;
+
+    float builtRt60 = 0.0f;                              // message thread: what the tail was built for
+    double builtSampleRate = 0.0;
+    void timerCallback() override;                       // rebuilds the tail when RT60 changes
+    void rebuildReverbIfNeeded();
 
     // Message thread only: which file is loaded, and at which sample rate it was resampled.
     juce::File irFile;

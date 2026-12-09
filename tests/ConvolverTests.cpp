@@ -3,6 +3,8 @@
 
 #include "../Source/Convolver.h"
 #include "../Source/SofaLoader.h"
+#include "../Source/PartitionedConvolver.h"
+#include "../Source/ReverbTail.h"
 #include <cstdio>
 #include <random>
 
@@ -136,6 +138,60 @@ int main (int argc, char** argv)
         const bool ok = err <= 1e-3f;
         failures += ok ? 0 : 1;
         std::printf ("%s  %-55s max error %.2e\n", ok ? "PASS" : "FAIL", "crossfade when switching IRs (vs. ideal blend)", err);
+    }
+
+    // Task 2d: partitioned convolution for long IRs (the reverb tail).
+    // Must equal direct convolution, delayed by exactly B samples (its latency),
+    // for any host block size.
+    for (const int blockSize : { 512, 100, 0 })
+    {
+        const int B = PartitionedConvolver::partitionSize;
+        const auto irL = randomSignal (20000, rng), irR = randomSignal (7000, rng);
+        const auto input = randomSignal (30000, rng);
+        auto fullL = directConvolution (input, irL), fullR = directConvolution (input, irR);
+
+        PartitionedConvolver conv;
+        conv.setImpulseResponses (irL, irR);
+
+        std::vector<float> outL (input.size()), outR (input.size());
+        std::uniform_int_distribution<int> randomBlock (1, 1024);
+        for (size_t pos = 0; pos < input.size();)
+        {
+            const int n = (int) std::min<size_t> ((size_t) (blockSize > 0 ? blockSize : randomBlock (rng)), input.size() - pos);
+            conv.process (input.data() + pos, outL.data() + pos, outR.data() + pos, n);
+            pos += (size_t) n;
+        }
+
+        float err = 0.0f;
+        for (size_t i = (size_t) B; i < input.size(); ++i)
+            err = std::max ({ err, std::abs (outL[i] - fullL[i - (size_t) B]), std::abs (outR[i] - fullR[i - (size_t) B]) });
+        for (size_t i = 0; i < (size_t) B; ++i)                    // the first B samples: silence
+            err = std::max ({ err, std::abs (outL[i]), std::abs (outR[i]) });
+
+        const float tolerance = 1e-5f * std::sqrt (20000.0f) * 10.0f;
+        const bool ok = err <= tolerance;
+        failures += ok ? 0 : 1;
+        char what[80];
+        std::snprintf (what, sizeof (what), "partitioned convolution, %s blocks", blockSize == 512 ? "512-sample" : blockSize == 100 ? "100-sample" : "random");
+        std::printf ("%s  %-55s max error %.2e (limit %.1e)\n", ok ? "PASS" : "FAIL", what, err, tolerance);
+    }
+
+    // Room step 1: the reverb tail. Both ears must have energy 1 and be DIFFERENT
+    // (decorrelated), otherwise the reverb would sit inside the head.
+    {
+        const auto tail = ReverbTail::make (48000.0, 1.0f, PartitionedConvolver::partitionSize);
+        double eL = 0, eR = 0, cross = 0;
+        for (size_t i = 0; i < tail.left.size(); ++i)
+        {
+            eL += tail.left[i] * tail.left[i];
+            eR += tail.right[i] * tail.right[i];
+            cross += tail.left[i] * tail.right[i];
+        }
+        const double correlation = cross / std::sqrt (eL * eR);
+        const bool ok = std::abs (eL - 1.0) < 1e-3 && std::abs (eR - 1.0) < 1e-3 && std::abs (correlation) < 0.1;
+        failures += ok ? 0 : 1;
+        std::printf ("%s  %-55s energy L %.3f, R %.3f, correlation %+.3f\n", ok ? "PASS" : "FAIL",
+                     "reverb tail: unit energy, ears decorrelated", eL, eR, correlation);
     }
 
     // Task 3a: the KU100 SOFA file, if it was downloaded (tools/download_hrirs.sh).

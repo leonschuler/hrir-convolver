@@ -44,11 +44,16 @@ private:
     // Connects the slider to the "azimuth" parameter (both ways). Declared after the slider,
     // so it is destroyed first (members are destroyed in reverse order).
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> directionAttachment;
+
+    // Section 3: ROOM (late reverb tail)
+    juce::Label  rt60Label, reverbLevelLabel;
+    juce::Slider rt60Slider, reverbLevelSlider;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> rt60Attachment, reverbLevelAttachment;
     LevelMeter         inputMeter  { "IN" };
     LevelMeter         outputMeter { "OUT" };
 
     // Where paint() draws the two section headings (set in resized()).
-    juce::Rectangle<int> sourceHeading, filterHeading;
+    juce::Rectangle<int> sourceHeading, filterHeading, roomHeading;
 
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::File lastIrFolder, lastSoundFolder;   // file dialogs reopen where you last picked a file

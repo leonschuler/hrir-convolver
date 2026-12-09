@@ -41,6 +41,24 @@ HRIRConvolverEditor::HRIRConvolverEditor (HRIRConvolverProcessor& p)
                            juce::dontSendNotification);
     directionHint.setColour (juce::Label::textColourId, juce::Colours::grey);
 
+    // ---- Section 3: ROOM ----------------------------------------------------
+    // Same pattern as the direction: each slider is attached to a parameter.
+    auto setUpRoomSlider = [this] (juce::Label& label, const juce::String& text, juce::Slider& slider,
+                                   const juce::String& parameterId,
+                                   std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>& attachment)
+    {
+        label.setText (text, juce::dontSendNotification);
+        slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 70, 24);
+        attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+            audioProcessor.parameters, parameterId, slider);
+        addAndMakeVisible (label);
+        addAndMakeVisible (slider);
+    };
+    setUpRoomSlider (rt60Label, "Reverb time", rt60Slider, "rt60", rt60Attachment);
+    setUpRoomSlider (reverbLevelLabel, "Reverb level", reverbLevelSlider, "reverbLevel", reverbLevelAttachment);
+    rt60Slider.setTextValueSuffix (" s");
+    reverbLevelSlider.setTextValueSuffix (" dB");
+
     irLabel.setText (audioProcessor.getImpulseResponseStatus(), juce::dontSendNotification);
     irLabel.setColour (juce::Label::textColourId, juce::Colours::grey);
 
@@ -53,7 +71,7 @@ HRIRConvolverEditor::HRIRConvolverEditor (HRIRConvolverProcessor& p)
 
     updateSourceControls();
     updateDirectionControls();
-    setSize (560, 480);
+    setSize (560, 590);
     startTimerHz (30);
 }
 
@@ -166,7 +184,7 @@ void HRIRConvolverEditor::paint (juce::Graphics& g)
 
     g.setColour (juce::Colours::grey);
     g.setFont (juce::FontOptions (14.0f));
-    g.drawText ("Task 3a-d: HRIR dataset (SOFA), direction, crossfade", 20, 45, getWidth() - 40, 20,
+    g.drawText ("HRIR direction (Task 3) + room: late reverb tail", 20, 45, getWidth() - 40, 20,
                 juce::Justification::centredLeft);
 
     // Section headings (positions come from resized()).
@@ -183,9 +201,11 @@ void HRIRConvolverEditor::paint (juce::Graphics& g)
     };
     drawHeading (sourceHeading, "1  SOURCE", "what you hear");
     drawHeading (filterHeading, "2  DIRECTION FILTER (IR / HRIR)", "where it comes from");
+    drawHeading (roomHeading, "3  ROOM", "late reverb, the same from every direction");
 
     g.setColour (juce::Colours::white.withAlpha (0.12f));
     g.drawHorizontalLine (filterHeading.getY() - 8, 20.0f, (float) getWidth() - 20.0f);
+    g.drawHorizontalLine (roomHeading.getY() - 8, 20.0f, (float) getWidth() - 20.0f);
 }
 
 void HRIRConvolverEditor::resized()
@@ -223,6 +243,18 @@ void HRIRConvolverEditor::resized()
     directionLabel.setBounds (directionRow.removeFromLeft (70));
     directionSlider.setBounds (directionRow);
     directionHint.setBounds (area.removeFromTop (22).withTrimmedLeft (70));
+    area.removeFromTop (22);
+
+    // Section 3: ROOM
+    roomHeading = area.removeFromTop (22);
+    area.removeFromTop (6);
+    for (auto [label, slider] : { std::pair { &rt60Label, &rt60Slider }, std::pair { &reverbLevelLabel, &reverbLevelSlider } })
+    {
+        auto row = area.removeFromTop (28);
+        label->setBounds (row.removeFromLeft (100));
+        slider->setBounds (row);
+        area.removeFromTop (4);
+    }
 
     area.removeFromTop (30);
     inputMeter.setBounds (area.removeFromTop (16));

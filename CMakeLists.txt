@@ -37,6 +37,8 @@ target_sources(HRIRConvolver PRIVATE
     Source/TestSource.cpp
     Source/AudioFileLoader.cpp
     Source/Convolver.cpp
+    Source/PartitionedConvolver.cpp
+    Source/ReverbTail.cpp
     Source/SofaLoader.cpp)
 
 target_compile_features(HRIRConvolver PRIVATE cxx_std_20)
@@ -66,6 +68,8 @@ juce_add_console_app(ConvolverTests PRODUCT_NAME "ConvolverTests")
 target_sources(ConvolverTests PRIVATE
     tests/ConvolverTests.cpp
     Source/Convolver.cpp
+    Source/PartitionedConvolver.cpp
+    Source/ReverbTail.cpp
     Source/SofaLoader.cpp)
 
 target_compile_features(ConvolverTests PRIVATE cxx_std_20)

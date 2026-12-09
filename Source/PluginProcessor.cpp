@@ -2,6 +2,7 @@
 #include "PluginEditor.h"
 #include "AudioFileLoader.h"
 #include "SofaLoader.h"
+#include "ReverbTail.h"
 
 HRIRConvolverProcessor::HRIRConvolverProcessor()
     // Declare our audio "buses": one mono input (the sound source),
@@ -11,7 +12,12 @@ HRIRConvolverProcessor::HRIRConvolverProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       parameters (*this, nullptr, "HRIRConvolver", createParameters())
 {
-    azimuth = parameters.getRawParameterValue ("azimuth");
+    azimuth     = parameters.getRawParameterValue ("azimuth");
+    rt60        = parameters.getRawParameterValue ("rt60");
+    reverbLevel = parameters.getRawParameterValue ("reverbLevel");
+
+    // Check 5x per second (message thread) whether the reverb time changed.
+    startTimerHz (5);
 
     // In the Standalone app, play the test signal by default (no mic needed).
     // In Logic, start with the real track input.
@@ -20,11 +26,28 @@ HRIRConvolverProcessor::HRIRConvolverProcessor()
 
 juce::AudioProcessorValueTreeState::ParameterLayout HRIRConvolverProcessor::createParameters()
 {
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+
     // Whole degrees, like the HRIR set (one HRIR per degree).
-    return { std::make_unique<juce::AudioParameterFloat> (
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "azimuth", 1 }, "Direction",
         juce::NormalisableRange<float> (0.0f, 359.0f, 1.0f), 0.0f,
-        juce::AudioParameterFloatAttributes().withLabel (juce::String::fromUTF8 ("\u00b0"))) };
+        juce::AudioParameterFloatAttributes().withLabel (juce::String::fromUTF8 ("\u00b0"))));
+
+    // Reverb time: a small room is ~0.3 s, a living room ~0.5 s, a concert hall ~2 s.
+    // The skew gives the short times more of the slider.
+    juce::NormalisableRange<float> rt60Range (0.2f, 3.0f, 0.01f);
+    rt60Range.setSkewForCentre (0.8f);
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "rt60", 1 }, "Reverb time", rt60Range, 0.8f,
+        juce::AudioParameterFloatAttributes().withLabel ("s")));
+
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "reverbLevel", 1 }, "Reverb level",
+        juce::NormalisableRange<float> (-60.0f, 0.0f, 0.1f), -15.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("dB")));
+
+    return layout;
 }
 
 void HRIRConvolverProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -36,10 +59,33 @@ void HRIRConvolverProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
     convolverLeft.prepare (samplesPerBlock);
     convolverRight.prepare (samplesPerBlock);
 
+    reverbScratch.setSize (3, samplesPerBlock);
+    reverbGain.reset (sampleRate, 0.05);                 // level changes glide over 50 ms
+    rebuildReverbIfNeeded();
+
     // The IRs were resampled for the old sample rate (e.g. Logic switched from 48 to 44.1 kHz):
     // load the file again. Allowed here: prepareToPlay is not the real-time audio callback.
     if (irFile.existsAsFile() && std::abs (irFileSampleRate - sampleRate) > 0.5)
         loadImpulseResponse (irFile);
+}
+
+void HRIRConvolverProcessor::timerCallback()
+{
+    rebuildReverbIfNeeded();
+}
+
+void HRIRConvolverProcessor::rebuildReverbIfNeeded()
+{
+    // Message thread: building the tail allocates and FFTs ~100k samples, never on the audio thread.
+    const float wantedRt60 = rt60->load();
+    const double sampleRate = currentSampleRate.load();
+    if (std::abs (wantedRt60 - builtRt60) < 0.005f && std::abs (sampleRate - builtSampleRate) < 0.5)
+        return;
+
+    builtRt60 = wantedRt60;
+    builtSampleRate = sampleRate;
+    const auto tail = ReverbTail::make (sampleRate, wantedRt60, PartitionedConvolver::partitionSize);
+    reverb.setImpulseResponses (tail.left, tail.right);
 }
 
 void HRIRConvolverProcessor::getStateInformation (juce::MemoryBlock& destData)
@@ -118,9 +164,39 @@ void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     // use the same one. (A single IR file ignores the index.)
     const int direction = juce::roundToInt (azimuth->load()) % 360;
 
+    // ROOM, step 1: keep a copy of the dry source for the reverb tail (the HRIR
+    // convolution below overwrites channel 0). The scratch buffer was sized in prepareToPlay.
+    const int reverbSamples = std::min (numSamples, reverbScratch.getNumSamples());
+    reverbScratch.copyFrom (0, 0, buffer, 0, 0, reverbSamples);
+
     const float* source = buffer.getReadPointer (0);
     convolverRight.process (source, buffer.getWritePointer (1), numSamples, direction);
     convolverLeft.process  (source, buffer.getWritePointer (0), numSamples, direction);
+
+    // The late reverb: the SAME for every direction (it's diffuse), so it is simply
+    // added on top of the direct sound. -60 dB = off (saves CPU).
+    const float level = reverbLevel->load();
+    reverbGain.setTargetValue (level <= -59.9f ? 0.0f : juce::Decibels::decibelsToGain (level));
+
+    if (reverbGain.getCurrentValue() == 0.0f && reverbGain.getTargetValue() == 0.0f)
+    {
+        if (! reverbWasOff)
+            reverb.reset();                              // start clean when turned on again
+        reverbWasOff = true;
+    }
+    else
+    {
+        reverbWasOff = false;
+        reverb.process (reverbScratch.getReadPointer (0), reverbScratch.getWritePointer (1),
+                        reverbScratch.getWritePointer (2), reverbSamples);
+
+        for (int i = 0; i < reverbSamples; ++i)
+        {
+            const float gain = reverbGain.getNextValue();
+            buffer.addSample (0, i, gain * reverbScratch.getSample (1, i));
+            buffer.addSample (1, i, gain * reverbScratch.getSample (2, i));
+        }
+    }
 
     outputLevel = juce::jmax (buffer.getMagnitude (0, 0, numSamples),
                               buffer.getMagnitude (1, 0, numSamples));
@@ -128,7 +204,8 @@ void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
 
 double HRIRConvolverProcessor::getTailLengthSeconds() const
 {
-    return getImpulseResponseLength() / currentSampleRate.load();
+    // The longer of the two: the HRIR/IR, or the reverb tail (pre-delay + fade-in + RT60).
+    return juce::jmax (getImpulseResponseLength() / currentSampleRate.load(), 0.04 + (double) rt60->load());
 }
 
 int HRIRConvolverProcessor::getImpulseResponseLength() const
