@@ -4,3 +4,6 @@ build/
 !.vscode/settings.json
 .idea/
 .cache/
+
+# Downloaded HRIR datasets (third-party, CC-BY): see tools/download_hrirs.sh
+hrir-data/

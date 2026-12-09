@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "AudioFileLoader.h"
+#include "SofaLoader.h"
 
 HRIRConvolverProcessor::HRIRConvolverProcessor()
     // Declare our audio "buses": one mono input (the sound source),
@@ -69,9 +70,14 @@ void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     if (buffer.getNumChannels() < 2)
         return;     // never happens: isBusesLayoutSupported requires stereo out
 
+    // TASK 3c: pick the HRIR for the current direction. With a SOFA set loaded, each
+    // convolver holds 360 HRIRs, one per degree; read the direction ONCE so both ears
+    // use the same one. (A single IR file ignores the index.)
+    const int direction = juce::roundToInt (azimuth.load()) % 360;
+
     const float* source = buffer.getReadPointer (0);
-    convolverRight.process (source, buffer.getWritePointer (1), numSamples);
-    convolverLeft.process  (source, buffer.getWritePointer (0), numSamples);
+    convolverRight.process (source, buffer.getWritePointer (1), numSamples, direction);
+    convolverLeft.process  (source, buffer.getWritePointer (0), numSamples, direction);
 
     outputLevel = juce::jmax (buffer.getMagnitude (0, 0, numSamples),
                               buffer.getMagnitude (1, 0, numSamples));
@@ -96,6 +102,21 @@ void HRIRConvolverProcessor::clearImpulseResponse()
 
 juce::String HRIRConvolverProcessor::loadImpulseResponse (const juce::File& file)
 {
+    // Task 3a: an HRIR dataset. Each ear's convolver gets all 360 HRIRs at once.
+    if (file.hasFileExtension ("sofa"))
+    {
+        auto sofa = SofaLoader::load (file, currentSampleRate.load());
+        if (sofa.error.isNotEmpty())
+            return sofa.error;
+
+        const int length = (int) sofa.left.front().size();
+        convolverLeft.setImpulseResponses (std::move (sofa.left));
+        convolverRight.setImpulseResponses (std::move (sofa.right));
+
+        return "HRIR set: " + file.getFileName() + "  (" + juce::String (sofa.numMeasuredDirections)
+             + " measured directions, " + juce::String (length) + " samples)";
+    }
+
     // Read the file at the device's sample rate. Max 3 s: the simple Overlap-Add
     // uses one big FFT per block, which gets expensive for long IRs (Task 2d fixes that).
     auto loaded = AudioFileLoader::load (file, currentSampleRate.load(), 3.0);

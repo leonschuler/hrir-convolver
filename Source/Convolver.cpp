@@ -10,27 +10,40 @@ namespace
             ++order;
         return order;
     }
+
+    int longestLength (const std::vector<std::vector<float>>& bank)
+    {
+        size_t longest = 0;
+        for (const auto& ir : bank)
+            longest = std::max (longest, ir.size());
+        return (int) longest;
+    }
 }
 
 //==============================================================================
-// Engine: one IR, ready to use on the audio thread
+// Engine: a bank of IR spectra, ready to use on the audio thread
 //==============================================================================
 
-Convolver::Engine::Engine (const std::vector<float>& ir, int maxBlock)
+Convolver::Engine::Engine (const std::vector<std::vector<float>>& bank, int maxBlock)
     : maxBlockSize (maxBlock),
-      fftOrder (fftOrderFor (maxBlock + (int) ir.size() - 1)),
+      numIRs ((int) bank.size()),
+      fftOrder (fftOrderFor (maxBlock + longestLength (bank) - 1)),
       fftSize (1 << fftOrder),
       fft (fftOrder),
-      irSpectrum ((size_t) (2 * fftSize), 0.0f),
+      irSpectra  ((size_t) numIRs * (size_t) (2 * fftSize), 0.0f),
       fftBuffer  ((size_t) (2 * fftSize), 0.0f),
       overlap    ((size_t) fftSize, 0.0f)
 {
-    // Zero-padded IR -> spectrum. Done once here, not for every block.
-    std::copy (ir.begin(), ir.end(), irSpectrum.begin());
-    fft.performRealOnlyForwardTransform (irSpectrum.data(), true);
+    // Zero-padded IR -> spectrum, for every IR in the bank. Done once here, not for every block.
+    for (int i = 0; i < numIRs; ++i)
+    {
+        auto* dest = irSpectra.data() + (size_t) i * (size_t) (2 * fftSize);
+        std::copy (bank[(size_t) i].begin(), bank[(size_t) i].end(), dest);
+        fft.performRealOnlyForwardTransform (dest, true);
+    }
 }
 
-void Convolver::Engine::processBlock (const float* input, float* output, int numSamples)
+void Convolver::Engine::processBlock (const float* input, float* output, int numSamples, int index)
 {
     // 1. Block into the FFT buffer, rest zeros.
     std::fill (fftBuffer.begin(), fftBuffer.end(), 0.0f);
@@ -41,8 +54,9 @@ void Convolver::Engine::processBlock (const float* input, float* output, int num
     //    For real signals, bins 0 .. fftSize/2 are enough (the rest is mirrored).
     fft.performRealOnlyForwardTransform (fftBuffer.data(), true);
 
-    // 3. Multiply with the IR spectrum, bin by bin (complex multiplication):
+    // 3. Multiply with the spectrum of the chosen IR, bin by bin (complex multiplication):
     //    (a + ib) * (c + id) = (ac - bd) + i(ad + bc)
+    const float* irSpectrum = spectrum (index);
     for (int k = 0; k <= fftSize / 2; ++k)
     {
         const float a = fftBuffer[(size_t) (2 * k)],  b = fftBuffer[(size_t) (2 * k + 1)];
@@ -78,23 +92,36 @@ void Convolver::prepare (int newMaxBlockSize)
     maxBlockSize = newMaxBlockSize;
 
     // The FFT size depends on the block size, so rebuild the engine (allocating is fine here).
-    if (! impulseResponse.empty())
-        installEngine (std::make_unique<Engine> (impulseResponse, maxBlockSize));
+    if (! impulseResponses.empty())
+        installEngine (std::make_unique<Engine> (impulseResponses, maxBlockSize));
 }
 
 void Convolver::setImpulseResponse (const float* ir, int length)
 {
+    setImpulseResponses ({ std::vector<float> (ir, ir + length) });   // a bank with one IR
+}
+
+void Convolver::setImpulseResponses (std::vector<std::vector<float>> bank)
+{
+    if (bank.empty())
+    {
+        clearImpulseResponse();
+        return;
+    }
+
     const juce::ScopedLock sl (setupLock);
-    impulseResponse.assign (ir, ir + length);
-    irLength = length;
-    installEngine (std::make_unique<Engine> (impulseResponse, maxBlockSize));
+    impulseResponses = std::move (bank);
+    irLength = longestLength (impulseResponses);
+    numImpulseResponses = (int) impulseResponses.size();
+    installEngine (std::make_unique<Engine> (impulseResponses, maxBlockSize));
 }
 
 void Convolver::clearImpulseResponse()
 {
     const juce::ScopedLock sl (setupLock);
-    impulseResponse.clear();
+    impulseResponses.clear();
     irLength = 0;
+    numImpulseResponses = 0;
     installEngine (nullptr);
 }
 
@@ -112,7 +139,7 @@ void Convolver::installEngine (std::unique_ptr<Engine> newEngine)
 // Convolver: audio thread
 //==============================================================================
 
-void Convolver::process (const float* input, float* output, int numSamples)
+void Convolver::process (const float* input, float* output, int numSamples, int index)
 {
     // If a new IR is being swapped in right now, output silence for this one block
     // instead of waiting (waiting on the audio thread causes dropouts).
@@ -131,10 +158,12 @@ void Convolver::process (const float* input, float* output, int numSamples)
         return;
     }
 
+    index = juce::jlimit (0, engine->numIRs - 1, index);
+
     // Normally numSamples <= maxBlockSize. Just in case a host sends more, process in chunks.
     for (int start = 0; start < numSamples; start += engine->maxBlockSize)
     {
         const int n = std::min (engine->maxBlockSize, numSamples - start);
-        engine->processBlock (input + start, output + start, n);
+        engine->processBlock (input + start, output + start, n, index);
     }
 }

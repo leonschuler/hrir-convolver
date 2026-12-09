@@ -74,6 +74,23 @@ cmake --build build --target ConvolverTests && ctest --test-dir build -C Debug -
 
 Test IRs for listening: `test-data/irs/` (`impulse.wav` = no change, `echo_250ms.wav`, `room_1s.wav`; stereo fake HRIRs `fake_hrir_left_90.wav`, `fake_hrir_front_0.wav`, `fake_hrir_right_90.wav` for Task 2c, use headphones).
 
+## HRIR datasets
+
+Not stored in the repo (third-party data). Download them with:
+
+```bash
+./tools/download_hrirs.sh
+```
+
+This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-head compilation by TH Köln
+(B. Bernschütz, "A Spherical Far Field HRIR/HRTF Compilation of the Neumann KU 100", AIA-DAGA 2013,
+[zenodo.org/records/3928297](https://zenodo.org/records/3928297), CC-BY 3.0):
+
+| File | Directions | Used for |
+|---|---|---|
+| `HRIR_CIRC360.sofa` | 360, horizontal plane, 1° steps | Task 3: direction slider |
+| `HRIR_L2702.sofa` | 2702, whole sphere | Later: floor/ceiling reflections |
+
 ## Structure
 
 | File | Role |
@@ -84,8 +101,11 @@ Test IRs for listening: `test-data/irs/` (`impulse.wav` = no change, `echo_250ms
 | `Source/TestSource.*` | Built-in test signal (noise bursts / looping WAV) for testing |
 | `Source/LevelMeter.*` | The IN/OUT level meters |
 | `Source/AudioFileLoader.*` | Reads WAV/AIFF/FLAC and resamples to the device rate |
-| `Source/Convolver.*` | FFT convolution with Overlap-Add (Task 2) |
+| `Source/Convolver.*` | FFT convolution with Overlap-Add (Task 2); holds a bank of IRs, one per direction (Task 3) |
+| `Source/SofaLoader.*` | Reads SOFA HRIR datasets into 360 HRIR pairs, one per degree (Task 3a) |
+| `cmake/mysofa.cmake` | Builds [libmysofa](https://github.com/hoene/libmysofa) (`libs/libmysofa`) and zlib if needed |
 | `tests/ConvolverTests.cpp` | Checks the Convolver against direct convolution |
+| `tools/download_hrirs.sh` | Downloads the HRIR datasets into `hrir-data/` |
 | `tools/make_test_irs.py` | Generates the test IRs in `test-data/irs/` |
 
 ## Roadmap
@@ -94,7 +114,7 @@ Test IRs for listening: `test-data/irs/` (`impulse.wav` = no change, `echo_250ms
 2. Mono Overlap-Add FFT convolution + IR load button (Task 2a, 2b) ✅
 3. Stereo / HRIR convolution, one convolver per ear (2c) ✅
 4. Uniformly partitioned convolution for long IRs (2d)
-5. HRIR dataset, direction slider, real-time IR exchange (3a–c)
+5. HRIR dataset (SOFA), direction slider, real-time HRIR exchange (3a–c) ✅
 6. Crossfade on IR exchange (3d)
 7. Extensions: 2D drag pad, distance via direct/reverb mix, room IR path
 
@@ -104,4 +124,4 @@ Fork the repository and open a pull request: see [CONTRIBUTING.md](CONTRIBUTING.
 
 ## License
 
-[GNU AGPLv3](LICENSE). The plugin is built with [JUCE](https://juce.com), which is used under its AGPLv3 open-source license.
+[GNU AGPLv3](LICENSE). The plugin is built with [JUCE](https://juce.com), which is used under its AGPLv3 open-source license. SOFA files are read with [libmysofa](https://github.com/hoene/libmysofa) (BSD-3-Clause).

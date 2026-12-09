@@ -53,9 +53,17 @@ public:
     float getOutputLevel() const                        { return outputLevel; }
 
     // Loads an impulse response file (GUI thread). Returns a message for the GUI.
+    // .wav/.aif/.flac: one IR (mono, or stereo = left/right ear).
+    // .sofa: an HRIR dataset with 360 directions (Task 3a).
     juce::String loadImpulseResponse (const juce::File& file);
     void clearImpulseResponse();
     int getImpulseResponseLength() const;
+    int getNumDirections() const          { return convolverLeft.getNumImpulseResponses(); }
+
+    // Task 3b: source direction in degrees, 0 = front, 90 = left, 180 = back, 270 = right.
+    // Written by the GUI (later also by OSC), read by the audio thread once per block.
+    void setAzimuth (float degrees)       { azimuth = degrees; }
+    float getAzimuth() const              { return azimuth; }
 
 private:
     // ===== Members ========================================================
@@ -65,6 +73,7 @@ private:
     Convolver  convolverLeft;
     Convolver  convolverRight;
     std::atomic<double> currentSampleRate { 48000.0 };
+    std::atomic<float>  azimuth { 0.0f };
 
     // Peak levels of the last block, written by the audio thread and read by the GUI.
     // std::atomic makes this safe across the two threads.

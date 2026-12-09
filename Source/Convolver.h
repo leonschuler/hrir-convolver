@@ -23,6 +23,11 @@
 // fftSize >= maxBlockSize + irLength - 1, so the result never wraps around
 // (an FFT computes CIRCULAR convolution; enough zero-padding makes it equal to normal convolution).
 //
+// Task 3: a Convolver can hold a whole "shelf" (bank) of IRs, e.g. 360 HRIRs, one per direction.
+// All their spectra are computed when loading; process() gets an index that picks one of them.
+// Switching direction = using another spectrum from the next block on. Nothing is allocated,
+// and the overlap buffer is kept, so the tail of the old direction still rings out.
+//
 // Threading: setImpulseResponse()/prepare() run on the message thread, process() on the audio thread.
 // A new IR builds a complete new Engine on the message thread, which is then swapped in under a lock.
 class Convolver
@@ -30,28 +35,34 @@ class Convolver
 public:
     // ===== Called by our code: message thread (setup) =====================
     void prepare (int maxBlockSize);                                  // from prepareToPlay
-    void setImpulseResponse (const float* impulseResponse, int length); // when an IR file is loaded
+    void setImpulseResponse (const float* impulseResponse, int length); // one IR (a bank of 1)
+    void setImpulseResponses (std::vector<std::vector<float>> bank);  // many IRs, e.g. 360 directions
     void clearImpulseResponse();                                      // back to passthrough
 
     // ===== Called by our code: audio thread ===============================
     // input and output may be the same pointer (in-place processing).
-    void process (const float* input, float* output, int numSamples);
+    // index picks the IR from the bank (clamped to the bank size; 0 for a single IR).
+    void process (const float* input, float* output, int numSamples, int index = 0);
 
     // ===== Called by our code: any thread (atomic) ========================
     int getImpulseResponseLength() const { return irLength; }
+    int getNumImpulseResponses() const   { return numImpulseResponses; }
 
 private:
     // Everything the audio thread needs for one IR, allocated in one go.
     struct Engine
     {
-        Engine (const std::vector<float>& impulseResponse, int maxBlockSize);
-        void processBlock (const float* input, float* output, int numSamples);   // numSamples <= maxBlockSize
+        Engine (const std::vector<std::vector<float>>& bank, int maxBlockSize);
+        void processBlock (const float* input, float* output, int numSamples, int index);  // numSamples <= maxBlockSize
+        const float* spectrum (int index) const { return irSpectra.data() + (size_t) index * (size_t) (2 * fftSize); }
 
         const int maxBlockSize;
+        const int numIRs;
         const int fftOrder;              // fftSize = 2^fftOrder
         const int fftSize;
         juce::dsp::FFT fft;
-        std::vector<float> irSpectrum;   // FFT of the zero-padded IR (2 * fftSize floats, JUCE's layout)
+        std::vector<float> irSpectra;    // FFT of every zero-padded IR, one after another
+                                         // (2 * fftSize floats each, JUCE's layout)
         std::vector<float> fftBuffer;    // scratch space for the current block (2 * fftSize floats)
         std::vector<float> overlap;      // running sum of block results (fftSize floats)
     };
@@ -60,10 +71,11 @@ private:
 
     // Message thread only (protected by setupLock):
     juce::CriticalSection setupLock;
-    std::vector<float> impulseResponse;  // kept so we can rebuild when the block size changes
+    std::vector<std::vector<float>> impulseResponses;  // kept so we can rebuild when the block size changes
     int maxBlockSize = 512;
 
-    std::atomic<int> irLength { 0 };
+    std::atomic<int> irLength { 0 };              // longest IR in the bank
+    std::atomic<int> numImpulseResponses { 0 };
 
     // Shared between threads (protected by engineLock):
     juce::SpinLock engineLock;

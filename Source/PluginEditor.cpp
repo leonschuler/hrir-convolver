@@ -26,7 +26,20 @@ HRIRConvolverEditor::HRIRConvolverEditor (HRIRConvolverProcessor& p)
     {
         audioProcessor.clearImpulseResponse();
         irLabel.setText ("No IR loaded: passthrough", juce::dontSendNotification);
+        updateDirectionControls();
     };
+
+    // Task 3b: the direction slider. Moving it only writes one atomic float in the processor;
+    // the audio thread picks the matching HRIR at the start of its next block.
+    directionLabel.setText ("Direction", juce::dontSendNotification);
+    directionSlider.setRange (0.0, 359.0, 1.0);
+    directionSlider.setTextValueSuffix (juce::String::fromUTF8 ("\u00b0"));
+    directionSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 56, 24);
+    directionSlider.setValue (audioProcessor.getAzimuth(), juce::dontSendNotification);
+    directionSlider.onValueChange = [this] { audioProcessor.setAzimuth ((float) directionSlider.getValue()); };
+    directionHint.setText (juce::String::fromUTF8 ("0\u00b0 front, 90\u00b0 left, 180\u00b0 back, 270\u00b0 right"),
+                           juce::dontSendNotification);
+    directionHint.setColour (juce::Label::textColourId, juce::Colours::grey);
 
     irLabel.setText (audioProcessor.getImpulseResponseLength() > 0
                          ? "IR loaded (" + juce::String (audioProcessor.getImpulseResponseLength()) + " samples)"
@@ -37,12 +50,25 @@ HRIRConvolverEditor::HRIRConvolverEditor (HRIRConvolverProcessor& p)
     for (auto* c : std::initializer_list<juce::Component*> { &testSourceToggle, &noiseBurstsButton,
                                                              &loadTestFileButton, &testFileLabel,
                                                              &loadIrButton, &clearIrButton, &irLabel,
+                                                             &directionLabel, &directionSlider, &directionHint,
                                                              &inputMeter, &outputMeter })
         addAndMakeVisible (c);
 
     updateSourceControls();
-    setSize (560, 400);
+    updateDirectionControls();
+    setSize (560, 480);
     startTimerHz (30);
+}
+
+void HRIRConvolverEditor::updateDirectionControls()
+{
+    // One IR file has no directions to choose from: grey the slider out.
+    const bool hasSet = audioProcessor.getNumDirections() > 1;
+    directionSlider.setEnabled (hasSet);
+    directionLabel.setEnabled (hasSet);
+    directionHint.setText (hasSet ? juce::String::fromUTF8 ("0\u00b0 front, 90\u00b0 left, 180\u00b0 back, 270\u00b0 right")
+                                  : "Load a .sofa HRIR set to choose a direction",
+                           juce::dontSendNotification);
 }
 
 void HRIRConvolverEditor::updateSourceControls()
@@ -99,8 +125,8 @@ void HRIRConvolverEditor::chooseTestFile()
 
 void HRIRConvolverEditor::chooseImpulseResponse()
 {
-    fileChooser = std::make_unique<juce::FileChooser> ("Choose an impulse response (mono IR or stereo HRIR)",
-                                                       juce::File{}, "*.wav;*.aif;*.aiff;*.flac");
+    fileChooser = std::make_unique<juce::FileChooser> ("Choose an impulse response (WAV) or an HRIR set (SOFA)",
+                                                       juce::File{}, "*.wav;*.aif;*.aiff;*.flac;*.sofa");
 
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& chooser)
@@ -111,6 +137,7 @@ void HRIRConvolverEditor::chooseImpulseResponse()
 
                                   irLabel.setText (audioProcessor.loadImpulseResponse (file),
                                                    juce::dontSendNotification);
+                                  updateDirectionControls();
                               });
 }
 
@@ -130,7 +157,7 @@ void HRIRConvolverEditor::paint (juce::Graphics& g)
 
     g.setColour (juce::Colours::grey);
     g.setFont (juce::FontOptions (14.0f));
-    g.drawText ("Task 2c: stereo convolution (one convolver per ear)", 20, 45, getWidth() - 40, 20,
+    g.drawText ("Task 3a-c: HRIR dataset (SOFA) + direction", 20, 45, getWidth() - 40, 20,
                 juce::Justification::centredLeft);
 
     // Section headings (positions come from resized()).
@@ -176,11 +203,17 @@ void HRIRConvolverEditor::resized()
     area.removeFromTop (6);
 
     auto irRow = area.removeFromTop (28);
-    loadIrButton.setBounds (irRow.removeFromLeft (80));
+    loadIrButton.setBounds (irRow.removeFromLeft (140));
     irRow.removeFromLeft (4);
     clearIrButton.setBounds (irRow.removeFromLeft (56));
-    irRow.removeFromLeft (10);
-    irLabel.setBounds (irRow);
+    area.removeFromTop (2);
+    irLabel.setBounds (area.removeFromTop (24));
+    area.removeFromTop (8);
+
+    auto directionRow = area.removeFromTop (28);
+    directionLabel.setBounds (directionRow.removeFromLeft (70));
+    directionSlider.setBounds (directionRow);
+    directionHint.setBounds (area.removeFromTop (22).withTrimmedLeft (70));
 
     area.removeFromTop (30);
     inputMeter.setBounds (area.removeFromTop (16));

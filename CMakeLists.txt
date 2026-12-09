@@ -8,6 +8,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Pull in JUCE (git submodule in libs/JUCE). This gives us juce_add_plugin().
 add_subdirectory(libs/JUCE)
+include(cmake/mysofa.cmake)   # reads SOFA HRIR datasets (Task 3)
 
 juce_add_plugin(HRIRConvolver
     COMPANY_NAME "HRIR Convolver"
@@ -27,7 +28,8 @@ target_sources(HRIRConvolver PRIVATE
     Source/LevelMeter.cpp
     Source/TestSource.cpp
     Source/AudioFileLoader.cpp
-    Source/Convolver.cpp)
+    Source/Convolver.cpp
+    Source/SofaLoader.cpp)
 
 target_compile_features(HRIRConvolver PRIVATE cxx_std_20)
 
@@ -40,6 +42,7 @@ target_link_libraries(HRIRConvolver
     PRIVATE
         juce::juce_audio_utils          # audio devices, file formats, GUI widgets
         juce::juce_dsp                  # contains juce::dsp::FFT (needed from Task 2 on)
+        mysofa                          # reads SOFA HRIR datasets (Task 3, cmake/mysofa.cmake)
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
@@ -52,14 +55,16 @@ juce_add_console_app(ConvolverTests PRODUCT_NAME "ConvolverTests")
 
 target_sources(ConvolverTests PRIVATE
     tests/ConvolverTests.cpp
-    Source/Convolver.cpp)
+    Source/Convolver.cpp
+    Source/SofaLoader.cpp)
 
 target_compile_features(ConvolverTests PRIVATE cxx_std_20)
 target_compile_definitions(ConvolverTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(ConvolverTests PRIVATE
     juce::juce_dsp
+    mysofa
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
 
 enable_testing()
-add_test(NAME convolver COMMAND ConvolverTests)
+add_test(NAME convolver COMMAND ConvolverTests ${CMAKE_SOURCE_DIR}/hrir-data/HRIR_CIRC360.sofa)

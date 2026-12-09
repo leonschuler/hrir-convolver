@@ -2,6 +2,7 @@
 // Build & run:  cmake --build build --target ConvolverTests && ctest --test-dir build --output-on-failure
 
 #include "../Source/Convolver.h"
+#include "../Source/SofaLoader.h"
 #include <cstdio>
 #include <random>
 
@@ -51,7 +52,7 @@ namespace
     }
 }
 
-int main()
+int main (int argc, char** argv)
 {
     std::mt19937 rng (42);
     int failures = 0;
@@ -97,6 +98,53 @@ int main()
         failures += ok ? 0 : 1;
         std::printf ("%s  %-55s\n", ok ? "PASS" : "FAIL", "no IR loaded = passthrough");
     }
+
+    // Task 3c: switching between IRs of a bank while running.
+    // Expected (Overlap-Add semantics): every input BLOCK is convolved with the IR that was
+    // selected while it was processed, and its tail rings out even after the switch.
+    {
+        const int block = 256;
+        const auto ir0 = randomSignal (300, rng), ir1 = randomSignal (300, rng);
+        const auto input = randomSignal (20 * block, rng);
+
+        Convolver conv;
+        conv.prepare (block);
+        conv.setImpulseResponses ({ ir0, ir1 });
+
+        std::vector<float> actual (input.size()), expected (input.size(), 0.0f);
+        for (size_t start = 0; start < input.size(); start += block)
+        {
+            const int index = (start / block) % 3 == 0 ? 0 : 1;      // switch every few blocks
+            conv.process (input.data() + start, actual.data() + start, block, index);
+
+            const auto& h = index == 0 ? ir0 : ir1;
+            for (size_t k = start; k < start + block; ++k)              // this block, convolved with h
+                for (size_t j = 0; j < h.size() && k + j < expected.size(); ++j)
+                    expected[k + j] += input[k] * h[j];
+        }
+        const float err = maxError (expected, actual);
+        const bool ok = err <= 1e-3f;
+        failures += ok ? 0 : 1;
+        std::printf ("%s  %-55s max error %.2e\n", ok ? "PASS" : "FAIL", "switching IRs block by block (tails ring out)", err);
+    }
+
+    // Task 3a: the KU100 SOFA file, if it was downloaded (tools/download_hrirs.sh).
+    // Checks the angle convention: at 90 deg (left) the LEFT ear must be clearly louder.
+    const auto sofaFile = argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]) : juce::File();
+    if (sofaFile.existsAsFile())
+    {
+        const auto set = SofaLoader::load (sofaFile, 48000.0);
+        auto energy = [] (const std::vector<float>& ir) { float e = 0; for (float v : ir) e += v * v; return e; };
+        const bool loaded = set.error.isEmpty() && set.left.size() == 360;
+        const float ildAt90  = loaded ? 10.0f * std::log10 (energy (set.left[90])  / energy (set.right[90]))  : 0.0f;
+        const float ildAt270 = loaded ? 10.0f * std::log10 (energy (set.left[270]) / energy (set.right[270])) : 0.0f;
+        const bool ok = loaded && ildAt90 > 6.0f && ildAt270 < -6.0f;
+        failures += ok ? 0 : 1;
+        std::printf ("%s  %-55s ILD at 90 deg %+.1f dB, at 270 deg %+.1f dB %s\n", ok ? "PASS" : "FAIL",
+                     "SOFA set: 90 deg = left ear louder", ildAt90, ildAt270, set.error.toRawUTF8());
+    }
+    else
+        std::printf ("SKIP  SOFA test (run tools/download_hrirs.sh first)\n");
 
     std::printf ("\n%s\n", failures == 0 ? "All tests passed." : "Some tests FAILED.");
     return failures == 0 ? 0 : 1;

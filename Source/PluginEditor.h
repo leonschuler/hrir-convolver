@@ -22,6 +22,7 @@ private:
     void chooseTestFile();                   // opens the file dialog (load sound file button)
     void chooseImpulseResponse();            // opens the file dialog (load IR button)
     void updateSourceControls();             // label text + greyed-out state of section 1
+    void updateDirectionControls();          // direction slider only makes sense with a SOFA set
 
     // ===== Members ========================================================
     HRIRConvolverProcessor& audioProcessor;  // access to the audio side
@@ -33,9 +34,12 @@ private:
     juce::Label        testFileLabel;
 
     // Section 2: DIRECTION FILTER (where it comes from)
-    juce::TextButton   loadIrButton { "Load IR..." };
+    juce::TextButton   loadIrButton { "Load IR / SOFA..." };
     juce::TextButton   clearIrButton { "Clear" };
     juce::Label        irLabel;
+    juce::Label        directionLabel;
+    juce::Slider       directionSlider;      // Task 3b: 0..359 degrees
+    juce::Label        directionHint;
     LevelMeter         inputMeter  { "IN" };
     LevelMeter         outputMeter { "OUT" };
 
