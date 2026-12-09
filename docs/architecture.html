@@ -132,9 +132,9 @@ const ROADMAP = [
   { label: "Task 1: passthrough", status: "done" },
   { label: "Test signal + meters", status: "done" },
   { label: "2a/b: Overlap-Add convolution + IR loading", status: "done" },
-  { label: "2c: stereo HRIR", status: "next" },
+  { label: "2c: stereo HRIR (one convolver per ear)", status: "done" },
+  { label: "3a–c: HRIR set + direction", status: "next" },
   { label: "2d: partitioned convolution", status: "planned" },
-  { label: "3a–c: HRIR set + direction", status: "planned" },
   { label: "3d: crossfade", status: "planned" },
   { label: "Extras: drag pad, distance, room", status: "planned" },
 ];
@@ -161,7 +161,7 @@ const NODES = [
     title: "HRIRConvolverProcessor", sub: "the audio side",
     name: "HRIRConvolverProcessor", file: "Source/PluginProcessor.h / .cpp",
     calledBy: "Created once by createPluginFilter() when the plugin loads",
-    text: "The audio component. Inherits from juce::AudioProcessor, so the host knows how to drive it. It owns everything important: the TestSource, the level values, and later the convolvers. It lives as long as the plugin is loaded, even when the window is closed.",
+    text: "The audio component. Inherits from juce::AudioProcessor, so the host knows how to drive it. It owns everything important: the TestSource, the level values, and two Convolvers (left ear, right ear). Its buses are mono in (one sound source) and stereo out (two ears); a stereo input is mixed down to mono. It lives as long as the plugin is loaded, even when the window is closed.",
     code: `juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new HRIRConvolverProcessor();   // runs the constructor
@@ -174,7 +174,8 @@ const NODES = [
 {
     currentSampleRate = sampleRate;
     testSource.prepare (sampleRate);
-    convolver.prepare (samplesPerBlock);
+    convolverLeft.prepare (samplesPerBlock);
+    convolverRight.prepare (samplesPerBlock);
 }` },
   { id: "render", kind: "function", lane: "audio", x: 60, y: 262, w: 260, h: 44, step: 1,
     title: "Test signal replaces input",
@@ -193,10 +194,15 @@ if (! lock.isLocked()) { buffer.clear(); return; }   // never wait` },
     code: `std::atomic<float> inputLevel { 0.0f };          // member
 inputLevel = buffer.getMagnitude (0, numSamples); // in processBlock` },
   { id: "convolution", kind: "function", lane: "audio", x: 60, y: 390, w: 260, h: 44, step: 3,
-    title: "Convolver::process()",
-    name: "Convolver::process()", file: "Source/Convolver.h / .cpp", calledBy: "processBlock (our code)",
-    text: "Convolves channel 0 with the impulse response using the FFT and Overlap-Add, then the result is copied to the other channels (mono for now; Task 2c uses one convolver per ear). Per block: zero-pad to fftSize, FFT, multiply with the IR spectrum, inverse FFT, add into the overlap buffer, output the first n samples, shift. fftSize ≥ block + IR length − 1, so the circular FFT convolution equals normal convolution. With no IR loaded it passes audio through. Verified by tests/ConvolverTests.cpp against direct convolution.",
-    code: `fft.performRealOnlyForwardTransform (fftBuffer.data(), true);   // time -> frequency
+    title: "Convolve: left ear + right ear",
+    name: "Convolver::process() ×2", file: "Source/Convolver.h / .cpp", calledBy: "processBlock (our code)",
+    text: "Task 2c: the mono source in channel 0 is convolved twice, with the right-ear IR into channel 1, then with the left-ear IR into channel 0 (in place). Right first, because channel 0 must still hold the dry source. A stereo IR file is an HRIR pair (channel 1 = left ear, 2 = right ear); a mono IR goes to both ears. Each Convolver uses the FFT and Overlap-Add, per block: zero-pad to fftSize, FFT, multiply with the IR spectrum, inverse FFT, add into the overlap buffer, output the first n samples, shift. fftSize ≥ block + IR length − 1, so the circular FFT convolution equals normal convolution. With no IR loaded it passes audio through. Verified by tests/ConvolverTests.cpp against direct convolution.",
+    code: `const float* source = buffer.getReadPointer (0);
+convolverRight.process (source, buffer.getWritePointer (1), numSamples);
+convolverLeft.process  (source, buffer.getWritePointer (0), numSamples);
+
+// inside each Convolver:
+fft.performRealOnlyForwardTransform (fftBuffer.data(), true);   // time -> frequency
 for (int k = 0; k <= fftSize / 2; ++k)                             // multiply = convolve
 {   // (a + ib)(c + id) = (ac - bd) + i(ad + bc)  ... }
 fft.performRealOnlyInverseTransform (fftBuffer.data());           // frequency -> time
@@ -207,8 +213,9 @@ std::copy (overlap.begin(), overlap.begin() + numSamples, output); // finished s
   { id: "output-level", kind: "data", lane: "audio", x: 60, y: 454, w: 260, h: 44, step: 4,
     title: "outputLevel = peak",
     name: "outputLevel", file: "Source/PluginProcessor.cpp", calledBy: "processBlock",
-    text: "The same peak measurement after processing, for the OUT meter. Right now IN equals OUT. After Task 2, a silent OUT meter means the convolution is broken.",
-    code: `outputLevel = buffer.getMagnitude (0, numSamples);` },
+    text: "The same peak measurement after processing, for the OUT meter: the louder of the two ears. A silent OUT meter means the convolution is broken.",
+    code: `outputLevel = juce::jmax (buffer.getMagnitude (0, 0, numSamples),
+                          buffer.getMagnitude (1, 0, numSamples));` },
   { id: "output", kind: "data", lane: "audio", x: 60, y: 518, w: 260, h: 44, step: 5,
     title: "buffer goes to speakers",
     name: "The buffer", file: "Source/PluginProcessor.cpp", calledBy: "Host, after processBlock returns",
@@ -240,7 +247,7 @@ std::copy (overlap.begin(), overlap.begin() + numSamples, output); // finished s
   { id: "buttons", kind: "runnable", lane: "gui", x: 400, y: 262, w: 220, h: 44,
     title: "Test + IR buttons",
     name: "onClick lambdas", file: "Source/PluginEditor.cpp", calledBy: "JUCE, when you click",
-    text: "The toggle switches the test signal on or off (an atomic bool). 'Load test file' reads a sound for the TestSource. 'Load IR' reads an impulse response (AudioFileLoader: read + resample, max 3 s) and hands it to the Convolver, which builds a complete new FFT engine on the GUI thread and swaps it in under a lock.",
+    text: "The toggle switches the test signal on or off (an atomic bool). 'Load test file' reads a sound for the TestSource. 'Load IR' reads an impulse response (AudioFileLoader: read + resample, max 3 s) and hands it to both Convolvers (left and right ear), each of which builds a complete new FFT engine on the GUI thread and swaps it in under a lock.",
     code: `testSourceToggle.onClick = [this]
 {
     audioProcessor.getTestSource().setEnabled (testSourceToggle.getToggleState());

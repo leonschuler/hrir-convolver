@@ -54,13 +54,16 @@ public:
 
     // Loads an impulse response file (GUI thread). Returns a message for the GUI.
     juce::String loadImpulseResponse (const juce::File& file);
-    void clearImpulseResponse()                         { convolver.clearImpulseResponse(); }
-    int getImpulseResponseLength() const                { return convolver.getImpulseResponseLength(); }
+    void clearImpulseResponse();
+    int getImpulseResponseLength() const;
 
 private:
     // ===== Members ========================================================
     TestSource testSource;
-    Convolver  convolver;                                // Task 2: the FFT convolution
+    // Task 2c: one convolver per ear. Both get the same (mono) source signal,
+    // but each uses its own impulse response: left-ear IR and right-ear IR.
+    Convolver  convolverLeft;
+    Convolver  convolverRight;
     std::atomic<double> currentSampleRate { 48000.0 };
 
     // Peak levels of the last block, written by the audio thread and read by the GUI.

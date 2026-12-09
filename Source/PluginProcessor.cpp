@@ -3,10 +3,10 @@
 #include "AudioFileLoader.h"
 
 HRIRConvolverProcessor::HRIRConvolverProcessor()
-    // Declare our audio "buses": one stereo input, one stereo output.
-    // (Later, for HRIR rendering, the input becomes mono: one source -> two ears.)
+    // Declare our audio "buses": one mono input (the sound source),
+    // one stereo output (left ear, right ear).
     : AudioProcessor (BusesProperties()
-                          .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
+                          .withInput  ("Input",  juce::AudioChannelSet::mono(),   true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
     // In the Standalone app, play the test signal by default (no mic needed).
@@ -20,18 +20,20 @@ void HRIRConvolverProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
     // so this is where memory gets allocated (FFT buffers inside the convolver).
     currentSampleRate = sampleRate;
     testSource.prepare (sampleRate);
-    convolver.prepare (samplesPerBlock);
+    convolverLeft.prepare (samplesPerBlock);
+    convolverRight.prepare (samplesPerBlock);
 }
 
 bool HRIRConvolverProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
-    // Accept mono or stereo, as long as input and output match.
-    const auto out = layouts.getMainOutputChannelSet();
+    // Output must be stereo (two ears). Input may be mono or stereo;
+    // a stereo input is mixed down to mono in processBlock (one source).
+    const auto in = layouts.getMainInputChannelSet();
 
-    if (out != juce::AudioChannelSet::mono() && out != juce::AudioChannelSet::stereo())
+    if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo())
         return false;
 
-    return out == layouts.getMainInputChannelSet();
+    return in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo();
 }
 
 void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -50,27 +52,46 @@ void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     if (testSource.isEnabled())
         testSource.render (buffer);
 
-    inputLevel = buffer.getMagnitude (0, numSamples);
-
-    // TASK 2a: convolve channel 0 with the impulse response, in place.
-    // (No IR loaded = the convolver passes the audio through unchanged.)
-    if (buffer.getNumChannels() > 0)
+    // One sound source: if the input is stereo, mix it down to mono in channel 0.
+    if (getTotalNumInputChannels() > 1)
     {
-        auto* channel0 = buffer.getWritePointer (0);
-        convolver.process (channel0, channel0, numSamples);
-
-        // Mono for now: copy the result to the other channels.
-        // (Task 2c: one convolver per ear, with a stereo HRIR.)
-        for (int ch = 1; ch < buffer.getNumChannels(); ++ch)
-            buffer.copyFrom (ch, 0, buffer, 0, 0, numSamples);
+        buffer.addFrom (0, 0, buffer, 1, 0, numSamples);
+        buffer.applyGain (0, 0, numSamples, 0.5f);
     }
 
-    outputLevel = buffer.getMagnitude (0, numSamples);
+    inputLevel = buffer.getMagnitude (0, numSamples);
+
+    // TASK 2c: stereo convolution. The mono source in channel 0 is convolved
+    // twice: with the right-ear IR into channel 1, then with the left-ear IR
+    // into channel 0 (in place). Order matters: channel 0 must still hold the
+    // dry source when the right ear reads it.
+    // (No IR loaded = both convolvers pass the audio through unchanged.)
+    if (buffer.getNumChannels() < 2)
+        return;     // never happens: isBusesLayoutSupported requires stereo out
+
+    const float* source = buffer.getReadPointer (0);
+    convolverRight.process (source, buffer.getWritePointer (1), numSamples);
+    convolverLeft.process  (source, buffer.getWritePointer (0), numSamples);
+
+    outputLevel = juce::jmax (buffer.getMagnitude (0, 0, numSamples),
+                              buffer.getMagnitude (1, 0, numSamples));
 }
 
 double HRIRConvolverProcessor::getTailLengthSeconds() const
 {
-    return convolver.getImpulseResponseLength() / currentSampleRate.load();
+    return getImpulseResponseLength() / currentSampleRate.load();
+}
+
+int HRIRConvolverProcessor::getImpulseResponseLength() const
+{
+    return juce::jmax (convolverLeft.getImpulseResponseLength(),
+                       convolverRight.getImpulseResponseLength());
+}
+
+void HRIRConvolverProcessor::clearImpulseResponse()
+{
+    convolverLeft.clearImpulseResponse();
+    convolverRight.clearImpulseResponse();
 }
 
 juce::String HRIRConvolverProcessor::loadImpulseResponse (const juce::File& file)
@@ -81,14 +102,22 @@ juce::String HRIRConvolverProcessor::loadImpulseResponse (const juce::File& file
     if (loaded.error.isNotEmpty())
         return loaded.error;
 
-    // Task 2a is mono: use the first channel. (Task 2c: left + right for HRIRs.)
-    const int length = loaded.audio.getNumSamples();
-    convolver.setImpulseResponse (loaded.audio.getReadPointer (0), length);
+    // Task 2c: a stereo file is an HRIR pair: channel 1 = left ear, channel 2 = right ear.
+    // A mono file goes to both ears (sounds centred, like before).
+    // Note: the two ears are swapped one after the other, so for one block the
+    // left ear may already use the new IR while the right still uses the old one.
+    // Inaudible for loading files; Task 3c/3d handles live switching properly.
+    const auto& audio = loaded.audio;
+    const int length = audio.getNumSamples();
+    const int rightChannel = audio.getNumChannels() > 1 ? 1 : 0;
+    convolverLeft.setImpulseResponse  (audio.getReadPointer (0), length);
+    convolverRight.setImpulseResponse (audio.getReadPointer (rightChannel), length);
 
     juce::String message = "IR: " + file.getFileName() + "  (" + juce::String (length) + " samples, "
-                         + juce::String (1000.0 * length / currentSampleRate.load(), 0) + " ms)";
-    if (loaded.audio.getNumChannels() > 1)
-        message << ", using channel 1 only";
+                         + juce::String (1000.0 * length / currentSampleRate.load(), 0) + " ms, "
+                         + (audio.getNumChannels() > 1 ? "stereo L/R" : "mono -> both ears") + ")";
+    if (audio.getNumChannels() > 2)
+        message << ", using channels 1+2 only";
     if (loaded.wasTruncated)
         message << ", cut to 3 s";
     return message;

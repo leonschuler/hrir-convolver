@@ -90,7 +90,7 @@ void HRIRConvolverEditor::paint (juce::Graphics& g)
 
     g.setColour (juce::Colours::grey);
     g.setFont (juce::FontOptions (14.0f));
-    g.drawText ("Task 2a/b: FFT convolution (Overlap-Add)", 20, 45, getWidth() - 40, 20,
+    g.drawText ("Task 2c: stereo convolution (one convolver per ear)", 20, 45, getWidth() - 40, 20,
                 juce::Justification::centredLeft);
 }
 

@@ -72,7 +72,7 @@ its content lives in the `ROADMAP`, `NODES` and `EDGES` lists at the top of its 
 cmake --build build --target ConvolverTests && ctest --test-dir build -C Debug --output-on-failure
 ```
 
-Test IRs for listening: `test-data/irs/` (`impulse.wav` = no change, `echo_250ms.wav`, `room_1s.wav`).
+Test IRs for listening: `test-data/irs/` (`impulse.wav` = no change, `echo_250ms.wav`, `room_1s.wav`; stereo fake HRIRs `fake_hrir_left_90.wav`, `fake_hrir_front_0.wav`, `fake_hrir_right_90.wav` for Task 2c, use headphones).
 
 ## Structure
 
@@ -92,7 +92,7 @@ Test IRs for listening: `test-data/irs/` (`impulse.wav` = no change, `echo_250ms
 
 1. Passthrough plugin (Task 1) ✅
 2. Mono Overlap-Add FFT convolution + IR load button (Task 2a, 2b) ✅
-3. Stereo / HRIR convolution (2c)
+3. Stereo / HRIR convolution, one convolver per ear (2c) ✅
 4. Uniformly partitioned convolution for long IRs (2d)
 5. HRIR dataset, direction slider, real-time IR exchange (3a–c)
 6. Crossfade on IR exchange (3d)
