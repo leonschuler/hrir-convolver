@@ -115,7 +115,7 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
 3. Stereo / HRIR convolution, one convolver per ear (2c) ✅
 4. Uniformly partitioned convolution for long IRs (2d)
 5. HRIR dataset (SOFA), direction slider, real-time HRIR exchange (3a–c) ✅
-6. Crossfade on IR exchange (3d)
+6. Crossfade on HRIR exchange (3d) ✅
 7. Extensions: 2D drag pad, distance via direct/reverb mix, room IR path
 
 ## Contributing

@@ -99,33 +99,43 @@ int main (int argc, char** argv)
         std::printf ("%s  %-55s\n", ok ? "PASS" : "FAIL", "no IR loaded = passthrough");
     }
 
-    // Task 3c: switching between IRs of a bank while running.
-    // Expected (Overlap-Add semantics): every input BLOCK is convolved with the IR that was
-    // selected while it was processed, and its tail rings out even after the switch.
+    // Task 3c/3d: switching between IRs of a bank while running, with a crossfade.
+    // The ideal result is two filters that have BOTH been running all along, blended:
+    //   y = (1 - fadeIn) * (x * h_old) + fadeIn * (x * h_new)   during the switching block,
+    //   y = x * h_current                                        in every other block.
+    // The warm-up makes this exact while the IR is not longer than a block.
     {
         const int block = 256;
-        const auto ir0 = randomSignal (300, rng), ir1 = randomSignal (300, rng);
+        const auto ir0 = randomSignal (200, rng), ir1 = randomSignal (200, rng);
         const auto input = randomSignal (20 * block, rng);
+        const auto full0 = directConvolution (input, ir0), full1 = directConvolution (input, ir1);
 
         Convolver conv;
         conv.prepare (block);
         conv.setImpulseResponses ({ ir0, ir1 });
 
-        std::vector<float> actual (input.size()), expected (input.size(), 0.0f);
+        std::vector<float> actual (input.size()), expected (input.size());
+        int previous = 0;
         for (size_t start = 0; start < input.size(); start += block)
         {
             const int index = (start / block) % 3 == 0 ? 0 : 1;      // switch every few blocks
             conv.process (input.data() + start, actual.data() + start, block, index);
 
-            const auto& h = index == 0 ? ir0 : ir1;
-            for (size_t k = start; k < start + block; ++k)              // this block, convolved with h
-                for (size_t j = 0; j < h.size() && k + j < expected.size(); ++j)
-                    expected[k + j] += input[k] * h[j];
+            for (int i = 0; i < block; ++i)
+            {
+                const float fadeIn = index == previous ? 1.0f
+                                   : 0.5f - 0.5f * std::cos (3.14159265f * ((float) i + 0.5f) / (float) block);
+                const auto& oldFull = previous == 0 ? full0 : full1;
+                const auto& newFull = index == 0 ? full0 : full1;
+                expected[start + (size_t) i] = (1.0f - fadeIn) * oldFull[start + (size_t) i]
+                                             + fadeIn * newFull[start + (size_t) i];
+            }
+            previous = index;
         }
         const float err = maxError (expected, actual);
         const bool ok = err <= 1e-3f;
         failures += ok ? 0 : 1;
-        std::printf ("%s  %-55s max error %.2e\n", ok ? "PASS" : "FAIL", "switching IRs block by block (tails ring out)", err);
+        std::printf ("%s  %-55s max error %.2e\n", ok ? "PASS" : "FAIL", "crossfade when switching IRs (vs. ideal blend)", err);
     }
 
     // Task 3a: the KU100 SOFA file, if it was downloaded (tools/download_hrirs.sh).

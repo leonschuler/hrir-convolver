@@ -169,7 +169,7 @@ void HRIRConvolverEditor::paint (juce::Graphics& g)
 
     g.setColour (juce::Colours::grey);
     g.setFont (juce::FontOptions (14.0f));
-    g.drawText ("Task 3a-c: HRIR dataset (SOFA) + direction", 20, 45, getWidth() - 40, 20,
+    g.drawText ("Task 3a-d: HRIR dataset (SOFA), direction, crossfade", 20, 45, getWidth() - 40, 20,
                 juce::Justification::centredLeft);
 
     // Section headings (positions come from resized()).

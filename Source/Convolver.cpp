@@ -32,8 +32,15 @@ Convolver::Engine::Engine (const std::vector<std::vector<float>>& bank, int maxB
       fft (fftOrder),
       irSpectra  ((size_t) numIRs * (size_t) (2 * fftSize), 0.0f),
       fftBuffer  ((size_t) (2 * fftSize), 0.0f),
-      overlap    ((size_t) fftSize, 0.0f)
+      history    ((size_t) maxBlock, 0.0f),
+      inputCopy  ((size_t) maxBlock, 0.0f),
+      oldOut     ((size_t) maxBlock, 0.0f),
+      newOut     ((size_t) maxBlock, 0.0f),
+      discard    ((size_t) maxBlock, 0.0f)
 {
+    for (auto& lane : lanes)
+        lane.overlap.assign ((size_t) fftSize, 0.0f);
+
     // Zero-padded IR -> spectrum, for every IR in the bank. Done once here, not for every block.
     for (int i = 0; i < numIRs; ++i)
     {
@@ -45,6 +52,57 @@ Convolver::Engine::Engine (const std::vector<std::vector<float>>& bank, int maxB
 
 void Convolver::Engine::processBlock (const float* input, float* output, int numSamples, int index)
 {
+    // Keep a copy of the input: input and output may be the same buffer (in-place).
+    std::copy (input, input + numSamples, inputCopy.begin());
+
+    Lane& current = lanes[active];
+
+    if (current.index < 0)
+        current.index = index;                        // very first block: nothing to fade from
+
+    if (index == current.index)
+    {
+        // Normal case: same IR as before, one convolution.
+        convolve (current, inputCopy.data(), output, numSamples);
+    }
+    else
+    {
+        // TASK 3d: the IR changed -> crossfade over this block.
+        Lane& next = lanes[1 - active];
+        next.index = index;
+        std::fill (next.overlap.begin(), next.overlap.end(), 0.0f);
+
+        // Warm up: run the recent input through the new IR and throw the output away.
+        // This fills next.overlap with the tail the new IR WOULD have produced by now.
+        convolve (next, history.data(), discard.data(), maxBlockSize);
+
+        convolve (current, inputCopy.data(), oldOut.data(), numSamples);   // old IR
+        convolve (next,    inputCopy.data(), newOut.data(), numSamples);   // new IR
+
+        // Raised-cosine fade: smooth at both ends, and the two gains always add up to 1.
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float fadeIn = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::pi * ((float) i + 0.5f) / (float) numSamples);
+            output[i] = (1.0f - fadeIn) * oldOut[(size_t) i] + fadeIn * newOut[(size_t) i];
+        }
+
+        active = 1 - active;                          // the new lane plays from now on
+    }
+
+    rememberInput (inputCopy.data(), numSamples);
+}
+
+void Convolver::Engine::rememberInput (const float* input, int numSamples)
+{
+    // history = the last maxBlockSize samples: shift left, append the new block.
+    std::move (history.begin() + numSamples, history.end(), history.begin());
+    std::copy (input, input + numSamples, history.end() - numSamples);
+}
+
+void Convolver::Engine::convolve (Lane& lane, const float* input, float* output, int numSamples)
+{
+    auto& overlap = lane.overlap;
+
     // 1. Block into the FFT buffer, rest zeros.
     std::fill (fftBuffer.begin(), fftBuffer.end(), 0.0f);
     std::copy (input, input + numSamples, fftBuffer.begin());
@@ -56,7 +114,7 @@ void Convolver::Engine::processBlock (const float* input, float* output, int num
 
     // 3. Multiply with the spectrum of the chosen IR, bin by bin (complex multiplication):
     //    (a + ib) * (c + id) = (ac - bd) + i(ad + bc)
-    const float* irSpectrum = spectrum (index);
+    const float* irSpectrum = spectrum (lane.index);
     for (int k = 0; k <= fftSize / 2; ++k)
     {
         const float a = fftBuffer[(size_t) (2 * k)],  b = fftBuffer[(size_t) (2 * k + 1)];
