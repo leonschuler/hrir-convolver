@@ -76,7 +76,12 @@ Test IRs for listening: `test-data/irs/` (`impulse.wav` = no change, `echo_250ms
 
 ## HRIR datasets
 
-Not stored in the repo (third-party data). Download them with:
+The plugin has the whole-sphere KU100 set (`HRIR_L2702.sofa`) **built in** and starts with it.
+Other sets (or a single IR) can be loaded from file with the HRIR button in the header.
+
+The SOFA files are not stored in the repo (third-party data). The build takes `HRIR_L2702.sofa`
+from `hrir-data/`, or downloads it there (checksum-verified, see `cmake/builtin_hrir.cmake`).
+To get both files for loading and for the tests, run:
 
 ```bash
 ./tools/download_hrirs.sh
@@ -110,6 +115,7 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
 | `Source/RoomAcoustics.h` | Room physics: critical distance, image sources, wall reflection |
 | `Source/ReverbTail.*` | Generates the synthetic late reverb, one decorrelated tail per ear |
 | `Source/SofaLoader.*` | Reads SOFA HRIR datasets into 360 HRIR pairs, one per degree (Task 3a) |
+| `cmake/builtin_hrir.cmake` | Builds the KU100 HRIR set into the plugin (downloads it if missing) |
 | `cmake/mysofa.cmake` | Builds [libmysofa](https://github.com/hoene/libmysofa) (`libs/libmysofa`) and zlib if needed |
 | `tests/ConvolverTests.cpp` | Checks the Convolver against direct convolution |
 | `tools/download_hrirs.sh` | Downloads the HRIR datasets into `hrir-data/` |
@@ -130,7 +136,8 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
    source position by angle + distance or by X / Y (both automatable) ✅
 10. Room, step 3a: early reflections from the 4 walls (image sources), each with its own direction, delay and level ✅
 11. Room, step 3b: floor and ceiling reflections, from below / above with the whole-sphere set (`HRIR_L2702.sofa`) ✅
-12. Room, step 3c: second-order reflections
+12. Built-in HRIR set (KU100, whole sphere) as the default; loading a file stays an option ✅
+13. Room, step 3c: second-order reflections
 9. Extensions: early reflections (image source), 2D drag pad, OSC head tracking
 
 ## Contributing

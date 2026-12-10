@@ -5,6 +5,7 @@
 #include "Convolver.h"
 #include "PartitionedConvolver.h"
 #include "EarlyReflections.h"
+#include "SofaLoader.h"
 #include <atomic>
 
 // The "audio side" of the plugin.
@@ -60,11 +61,22 @@ public:
     // .wav/.aif/.flac: one IR (mono, or stereo = left/right ear).
     // .sofa: an HRIR dataset with 360 directions (Task 3a).
     juce::String loadImpulseResponse (const juce::File& file);
-    void clearImpulseResponse();
+    void clearImpulseResponse();                                   // no HRIRs: passthrough
+
+    // Where the HRIRs come from. New instances start with the KU100 set built into the
+    // plugin (whole sphere, so floor and ceiling reflections come from below / above).
+    enum class HrirSource { builtIn, file, none };
+    HrirSource getHrirSource() const      { return hrirSource; }
+    juce::String useBuiltInHrirs();                                // returns the status text
+    static constexpr const char* builtInName = "KU100 (built in)";
     int getImpulseResponseLength() const;
     int getNumDirections() const          { return convolverLeft.getNumImpulseResponses(); }
     float getCriticalDistance() const;    // metres, from room size and RT60 (for the GUI)
-    juce::String getImpulseResponseName() const { return irFile.getFileName(); }   // "" = none loaded
+    juce::String getImpulseResponseName() const                    // "" = none loaded
+    {
+        return hrirSource == HrirSource::builtIn ? juce::String (builtInName)
+             : hrirSource == HrirSource::file    ? irFile.getFileName() : juce::String();
+    }
 
     struct RoomSize { float width, length, height; };              // metres
     RoomSize getRoomSize() const;
@@ -129,9 +141,12 @@ private:
     void rebuildReverbIfNeeded();
 
     // Message thread only: which file is loaded, and at which sample rate it was resampled.
+    HrirSource hrirSource = HrirSource::builtIn;
     juce::File irFile;
-    double irFileSampleRate = 0.0;
-    juce::String irStatus { "No IR loaded: passthrough" };
+    double hrirSampleRate = 0.0;                         // 0 = not loaded yet
+    juce::String irStatus { "Loading the built-in HRIR set..." };
+    void reloadHrirs();                                  // same source, at the current sample rate
+    juce::String installSofa (SofaLoader::Result sofa);  // hands a loaded set to all convolvers
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameters();
     juce::String loadFile (const juce::File& file);      // does the loading, returns the status text

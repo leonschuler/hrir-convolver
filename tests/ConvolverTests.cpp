@@ -7,6 +7,9 @@
 #include "../Source/ReverbTail.h"
 #include "../Source/RoomAcoustics.h"
 #include "../Source/EarlyReflections.h"
+#if HRIR_HAS_BUILTIN_SET
+ #include <HrirBuiltinData.h>
+#endif
 #include <cstdio>
 #include <random>
 
@@ -307,6 +310,21 @@ int main (int argc, char** argv)
         std::printf ("%s  %-55s ILD up %+.1f dB, left %+.1f dB %s\n", ok ? "PASS" : "FAIL",
                      "SOFA sphere table (L2702)", ildUp, ildLeft, set.error.toRawUTF8());
     }
+
+   #if HRIR_HAS_BUILTIN_SET
+    // The set built into the plugin is read from memory: it must give exactly the same HRIRs.
+    if (sphereFile.existsAsFile())
+    {
+        const auto fromFile   = SofaLoader::load (sphereFile, 48000.0);
+        const auto fromMemory = SofaLoader::loadFromMemory (BinaryData::HRIR_L2702_sofa,
+                                                            (size_t) BinaryData::HRIR_L2702_sofaSize, "built in", 48000.0);
+        const bool ok = fromMemory.error.isEmpty() && fromMemory.left == fromFile.left
+                     && fromMemory.sphereRight == fromFile.sphereRight;
+        failures += ok ? 0 : 1;
+        std::printf ("%s  %-55s %s\n", ok ? "PASS" : "FAIL", "built-in HRIR set (from memory) = file",
+                     fromMemory.error.toRawUTF8());
+    }
+   #endif
 
     std::printf ("\n%s\n", failures == 0 ? "All tests passed." : "Some tests FAILED.");
     return failures == 0 ? 0 : 1;

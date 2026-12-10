@@ -24,24 +24,46 @@ namespace
     };
 }
 
+namespace
+{
+    SofaLoader::Result convert (SofaHandle& sofa, int err, const juce::String& name, double targetSampleRate);
+}
+
 SofaLoader::Result SofaLoader::load (const juce::File& file, double targetSampleRate)
 {
-    Result result;
-
     // 1. Read the file.
     int err = MYSOFA_OK;
     SofaHandle sofa;
     sofa.hrtf = mysofa_load (file.getFullPathName().toRawUTF8(), &err);
+    return convert (sofa, err, file.getFileName(), targetSampleRate);
+}
+
+SofaLoader::Result SofaLoader::loadFromMemory (const void* data, size_t size, const juce::String& name,
+                                               double targetSampleRate)
+{
+    int err = MYSOFA_OK;
+    SofaHandle sofa;
+    sofa.hrtf = mysofa_load_data (static_cast<const char*> (data), size, &err);
+    return convert (sofa, err, name, targetSampleRate);
+}
+
+namespace
+{
+SofaLoader::Result convert (SofaHandle& sofa, int err, const juce::String& name, double targetSampleRate)
+{
+    using namespace SofaLoader;
+    Result result;
+
     if (sofa.hrtf == nullptr || err != MYSOFA_OK)
     {
-        result.error = "Could not read " + file.getFileName() + " (libmysofa error " + juce::String (err) + ")";
+        result.error = "Could not read " + name + " (libmysofa error " + juce::String (err) + ")";
         return result;
     }
 
     auto* h = sofa.hrtf;
     if (h->R != 2)
     {
-        result.error = file.getFileName() + " has " + juce::String ((int) h->R) + " receivers, expected 2 ears";
+        result.error = name + " has " + juce::String ((int) h->R) + " receivers, expected 2 ears";
         return result;
     }
 
@@ -49,7 +71,7 @@ SofaLoader::Result SofaLoader::load (const juce::File& file, double targetSample
     if (std::abs (h->DataSamplingRate.values[0] - targetSampleRate) > 0.5
         && mysofa_resample (h, (float) targetSampleRate) != MYSOFA_OK)
     {
-        result.error = "Could not resample " + file.getFileName();
+        result.error = "Could not resample " + name;
         return result;
     }
 
@@ -104,3 +126,4 @@ SofaLoader::Result SofaLoader::load (const juce::File& file, double targetSample
 
     return result;
 }
+}   // namespace

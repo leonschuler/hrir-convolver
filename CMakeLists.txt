@@ -1,7 +1,7 @@
 # HRIR Convolver - build script
 # Build:  see README (macOS / Windows / Linux)
 cmake_minimum_required(VERSION 3.22)
-project(HRIR_CONVOLVER VERSION 0.6.1)   # bump when the AU changes, so Logic rescans it
+project(HRIR_CONVOLVER VERSION 0.6.2)   # bump when the AU changes, so Logic rescans it
 
 # Write build/compile_commands.json so editors (clangd in VS Code) know the include paths.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -17,6 +17,7 @@ endif()
 
 add_subdirectory(libs/JUCE)
 include(cmake/mysofa.cmake)   # reads SOFA HRIR datasets (Task 3)
+include(cmake/builtin_hrir.cmake)   # the KU100 set built into the plugin
 
 juce_add_plugin(HRIRConvolver
     COMPANY_NAME "HRIR Convolver"
@@ -64,6 +65,8 @@ target_link_libraries(HRIRConvolver
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
 
+hrir_use_builtin_set(HRIRConvolver)
+
 # ----------------------------------------------------------------------------
 # Unit test: our Convolver vs. direct convolution.
 # Run:  cmake --build build --target ConvolverTests && ctest --test-dir build --output-on-failure
@@ -84,6 +87,8 @@ target_link_libraries(ConvolverTests PRIVATE
     mysofa
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
+
+hrir_use_builtin_set(ConvolverTests)
 
 enable_testing()
 add_test(NAME convolver COMMAND ConvolverTests ${CMAKE_SOURCE_DIR}/hrir-data/HRIR_CIRC360.sofa)

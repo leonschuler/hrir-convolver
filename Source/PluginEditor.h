@@ -53,7 +53,8 @@ private:
     void setPositionMode (bool xy);          // Angle / X/Y tab (keeps the source where it is)
     void updateVisibility();                 // which panel's controls are shown
     void setParameter (const juce::String& id, float value);   // one change, as one gesture
-    void showMenu();                         // the "..." menu: files and test signal
+    void showHrirMenu();                     // the HRIR button: built-in set, file, passthrough
+    void showMenu();                         // the "..." menu: test signal, credits
     void chooseTestFile();                   // file dialog: sound to play
     void chooseImpulseResponse();            // file dialog: HRIR set or IR
     juce::File startFolderFor (const juce::String& projectSubfolder) const;

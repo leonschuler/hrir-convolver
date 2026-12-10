@@ -76,7 +76,7 @@ HRIRConvolverEditor::HRIRConvolverEditor (HRIRConvolverProcessor& p)
     setLookAndFeel (&lookAndFeel);
 
     // ---- Header ----------------------------------------------------------------------
-    fileButton.onClick = [this] { chooseImpulseResponse(); };
+    fileButton.onClick = [this] { showHrirMenu(); };
     testButton.onClick = [this]
     {
         auto& source = audioProcessor.getTestSource();
@@ -202,7 +202,7 @@ void HRIRConvolverEditor::timerCallback()
 
     // Header buttons follow the processor's state.
     const auto irName = audioProcessor.getImpulseResponseName();
-    fileButton.setButtonText (irName.isNotEmpty() ? irName : juce::String ("Load HRIR..."));
+    fileButton.setButtonText (irName.isNotEmpty() ? irName : juce::String ("No HRIRs (passthrough)"));
     testButton.setToggleState (audioProcessor.getTestSource().isEnabled(), juce::dontSendNotification);
 
     // A preset button lights up while the room matches it.
@@ -376,24 +376,45 @@ void HRIRConvolverEditor::resized()
     outputMeter.setBounds (620, 536, 240, 14);
 }
 
+void HRIRConvolverEditor::showHrirMenu()
+{
+    using Source = HRIRConvolverProcessor::HrirSource;
+    const auto source = audioProcessor.getHrirSource();
+
+    juce::PopupMenu menu;
+    menu.addItem (1, "Built-in: Neumann KU100 (whole sphere)", true, source == Source::builtIn);
+    menu.addItem (2, "Load HRIR set (SOFA) or IR from file...", true, source == Source::file);
+    menu.addItem (3, "No HRIRs (passthrough, for testing)", true, source == Source::none);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (fileButton), [this] (int result)
+    {
+        switch (result)
+        {
+            case 1: status = audioProcessor.useBuiltInHrirs(); break;
+            case 2: chooseImpulseResponse(); break;
+            case 3: audioProcessor.clearImpulseResponse(); status = audioProcessor.getImpulseResponseStatus(); break;
+            default: break;      // menu closed
+        }
+        repaint();
+    });
+}
+
 void HRIRConvolverEditor::showMenu()
 {
     juce::PopupMenu menu;
-    menu.addItem (1, "Load HRIR set / IR...");
-    menu.addItem (2, "Clear HRIR (passthrough)", audioProcessor.getImpulseResponseName().isNotEmpty());
+    menu.addItem (1, "Test signal: play a sound file...");
+    menu.addItem (2, "Test signal: noise bursts");
     menu.addSeparator();
-    menu.addItem (3, "Test signal: play a sound file...");
-    menu.addItem (4, "Test signal: noise bursts");
+    // The CC-BY licence of the built-in HRIRs asks for this credit.
+    menu.addItem (3, juce::String::fromUTF8 ("HRIRs: Neumann KU100, TH K\u00f6ln (B. Bernsch\u00fctz), CC-BY 3.0"), false);
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (menuButton), [this] (int result)
     {
         auto& testSource = audioProcessor.getTestSource();
         switch (result)
         {
-            case 1: chooseImpulseResponse(); break;
-            case 2: audioProcessor.clearImpulseResponse(); status = audioProcessor.getImpulseResponseStatus(); break;
-            case 3: chooseTestFile(); break;
-            case 4: testSource.useNoiseBursts(); testSource.setEnabled (true); status = "Playing: noise bursts"; break;
+            case 1: chooseTestFile(); break;
+            case 2: testSource.useNoiseBursts(); testSource.setEnabled (true); status = "Playing: noise bursts"; break;
             default: break;      // menu closed
         }
         repaint();

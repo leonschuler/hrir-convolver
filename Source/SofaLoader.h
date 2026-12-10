@@ -40,4 +40,7 @@ namespace SofaLoader
     };
 
     Result load (const juce::File& file, double targetSampleRate);
+
+    // The same from a SOFA file that is already in memory (the set built into the plugin).
+    Result loadFromMemory (const void* data, size_t size, const juce::String& name, double targetSampleRate);
 }

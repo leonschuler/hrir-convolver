@@ -4,6 +4,9 @@
 #include "AudioFileLoader.h"
 #include "SofaLoader.h"
 #include "ReverbTail.h"
+#if HRIR_HAS_BUILTIN_SET
+ #include <HrirBuiltinData.h>
+#endif
 
 HRIRConvolverProcessor::HRIRConvolverProcessor()
     // Declare our audio "buses": one mono input (the sound source),
@@ -130,10 +133,11 @@ void HRIRConvolverProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
     directGain.setCurrentAndTargetValue (1.0f / getSourcePosition().distance);   // glides to the exact value in the first block
     rebuildReverbIfNeeded();
 
-    // The IRs were resampled for the old sample rate (e.g. Logic switched from 48 to 44.1 kHz):
-    // load the file again. Allowed here: prepareToPlay is not the real-time audio callback.
-    if (irFile.existsAsFile() && std::abs (irFileSampleRate - sampleRate) > 0.5)
-        loadImpulseResponse (irFile);
+    // First start, or the IRs were resampled for another sample rate (e.g. Logic switched
+    // from 48 to 44.1 kHz): load them (again). Allowed here: prepareToPlay is not the
+    // real-time audio callback.
+    if (std::abs (hrirSampleRate - sampleRate) > 0.5)
+        reloadHrirs();
 }
 
 void HRIRConvolverProcessor::timerCallback()
@@ -160,6 +164,8 @@ void HRIRConvolverProcessor::getStateInformation (juce::MemoryBlock& destData)
     // Parameters + the loaded file's path, as XML, into the Logic project.
     auto state = parameters.copyState();
     state.setProperty ("irFile", irFile.getFullPathName(), nullptr);
+    state.setProperty ("hrirSource", hrirSource == HrirSource::file ? "file"
+                                   : hrirSource == HrirSource::none ? "none" : "builtIn", nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -173,12 +179,21 @@ void HRIRConvolverProcessor::setStateInformation (const void* data, int sizeInBy
 
     auto state = juce::ValueTree::fromXml (*xml);
     const juce::File savedFile (state.getProperty ("irFile").toString());
+    // Projects from before the built-in set have no "hrirSource": a path means a file.
+    const auto source = state.getProperty ("hrirSource", savedFile.getFullPathName().isNotEmpty() ? "file" : "builtIn").toString();
     parameters.replaceState (state);
 
-    if (savedFile.existsAsFile())
+    if (source == "none")
+        clearImpulseResponse();
+    else if (source == "file" && savedFile.existsAsFile())
         loadImpulseResponse (savedFile);
-    else if (savedFile.getFullPathName().isNotEmpty())
-        irStatus = "File not found: " + savedFile.getFullPathName();
+    else if (source == "file")
+    {
+        useBuiltInHrirs();
+        irStatus = "File not found: " + savedFile.getFullPathName() + ". Using the built-in set.";
+    }
+    else
+        useBuiltInHrirs();
 }
 
 bool HRIRConvolverProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -359,7 +374,9 @@ void HRIRConvolverProcessor::clearImpulseResponse()
     earlyReflections.clearImpulseResponses();
     hasElevationHrirs = false;
     irFile = juce::File();
-    irStatus = "No IR loaded: passthrough";
+    hrirSource = HrirSource::none;
+    hrirSampleRate = currentSampleRate.load();
+    irStatus = "No HRIRs: passthrough";
     directEnergy = 1.0f;                             // passthrough: the source as it is
 }
 
@@ -413,18 +430,8 @@ juce::String HRIRConvolverProcessor::loadFile (const juce::File& file)
         if (sofa.error.isNotEmpty())
             return sofa.error;
 
-        const int length = (int) sofa.left.front().size();
-        directEnergy = 0.5f * (RoomAcoustics::averageEnergy (sofa.left) + RoomAcoustics::averageEnergy (sofa.right));
-        // Swap the tables first, then switch the index type (for one block a floor reflection
-        // may use an index of the other table: Convolver clamps it, so at worst one odd block).
-        earlyReflections.setImpulseResponses (sofa.left, sofa.right, sofa.sphereLeft, sofa.sphereRight);
-        hasElevationHrirs = ! sofa.sphereLeft.empty();
-        convolverLeft.setImpulseResponses (std::move (sofa.left));
-        convolverRight.setImpulseResponses (std::move (sofa.right));
         rememberFile (file);
-
-        return "HRIR set: " + file.getFileName() + "  (" + juce::String (sofa.numMeasuredDirections)
-             + " measured directions, " + juce::String (length) + " samples)";
+        return "HRIR set: " + file.getFileName() + "  " + installSofa (std::move (sofa));
     }
 
     // Read the file at the device's sample rate. Max 3 s: the simple Overlap-Add
@@ -468,7 +475,54 @@ juce::String HRIRConvolverProcessor::loadFile (const juce::File& file)
 void HRIRConvolverProcessor::rememberFile (const juce::File& file)
 {
     irFile = file;                                   // saved with the project
-    irFileSampleRate = currentSampleRate.load();     // reload if the rate changes
+    hrirSource = HrirSource::file;
+    hrirSampleRate = currentSampleRate.load();       // reload if the rate changes
+}
+
+juce::String HRIRConvolverProcessor::installSofa (SofaLoader::Result sofa)
+{
+    const int length = (int) sofa.left.front().size();
+    directEnergy = 0.5f * (RoomAcoustics::averageEnergy (sofa.left) + RoomAcoustics::averageEnergy (sofa.right));
+
+    // Swap the tables first, then switch the index type (for one block a floor reflection
+    // may use an index of the other table: Convolver clamps it, so at worst one odd block).
+    earlyReflections.setImpulseResponses (sofa.left, sofa.right, sofa.sphereLeft, sofa.sphereRight);
+    hasElevationHrirs = ! sofa.sphereLeft.empty();
+    convolverLeft.setImpulseResponses (std::move (sofa.left));
+    convolverRight.setImpulseResponses (std::move (sofa.right));
+
+    return "(" + juce::String (sofa.numMeasuredDirections) + " measured directions, " + juce::String (length)
+         + " samples" + (hasElevationHrirs.load() ? ", whole sphere)" : ", ear height only)");
+}
+
+juce::String HRIRConvolverProcessor::useBuiltInHrirs()
+{
+   #if HRIR_HAS_BUILTIN_SET
+    // The SOFA file is inside the plugin binary (cmake/builtin_hrir.cmake): read it from memory.
+    auto sofa = SofaLoader::loadFromMemory (BinaryData::HRIR_L2702_sofa, (size_t) BinaryData::HRIR_L2702_sofaSize,
+                                            builtInName, currentSampleRate.load());
+    if (sofa.error.isNotEmpty())
+        return irStatus = sofa.error;
+
+    irFile = juce::File();
+    hrirSource = HrirSource::builtIn;
+    hrirSampleRate = currentSampleRate.load();
+    irStatus = "Built-in HRIR set: Neumann KU100  " + installSofa (std::move (sofa));
+   #else
+    clearImpulseResponse();
+    irStatus = "This build has no built-in HRIR set: passthrough";
+   #endif
+    return irStatus;
+}
+
+void HRIRConvolverProcessor::reloadHrirs()
+{
+    if (hrirSource == HrirSource::file && irFile.existsAsFile())
+        loadImpulseResponse (irFile);
+    else if (hrirSource == HrirSource::none)
+        hrirSampleRate = currentSampleRate.load();
+    else
+        useBuiltInHrirs();
 }
 
 juce::AudioProcessorEditor* HRIRConvolverProcessor::createEditor()
