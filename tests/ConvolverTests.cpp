@@ -213,7 +213,7 @@ int main (int argc, char** argv)
     // Back wall (y = -3): image at (1, -8), path hits the wall at x = 1/8 * 3 = 0.375.
     // Wall gain: A = 46.4 m^2, S = 180 m^2, alpha = 0.258, sqrt(1 - alpha) = 0.862.
     {
-        const auto images = RoomAcoustics::firstOrderImages (1.0f, 2.0f, 8.0f, 6.0f);
+        const auto images = RoomAcoustics::firstOrderImages (1.0f, 2.0f, 8.0f, 6.0f, 3.0f, 1.6f);
         const auto& right = images[0];
         const auto& front = images[2];
         const auto& back  = images[3];
@@ -228,13 +228,32 @@ int main (int argc, char** argv)
                      right.distance, right.azimuth, wall);
     }
 
+    // Room step 3b: floor and ceiling. Same source, 3 m high room, ears at 1.6 m.
+    // Floor image at z = -1.6: 3.2 m below the ears, sqrt(5) = 2.24 m away horizontally,
+    // so the path is sqrt(5 + 3.2^2) = 3.90 m long and comes from atan(3.2 / 2.24) = 55 deg below.
+    // Ceiling image at z = 4.4: 2.8 m above, path sqrt(5 + 2.8^2) = 3.58 m, 51.4 deg above. Both hit halfway.
+    {
+        const auto images = RoomAcoustics::firstOrderImages (1.0f, 2.0f, 8.0f, 6.0f, 3.0f, 1.6f);
+        const auto& floor   = images[4];
+        const auto& ceiling = images[5];
+        const bool ok = std::abs (floor.distance - 3.904f) < 0.01f && std::abs (floor.elevation + 55.06f) < 0.1f
+                     && std::abs (ceiling.distance - 3.583f) < 0.01f && std::abs (ceiling.elevation - 51.38f) < 0.1f
+                     && std::abs (floor.wallZ) < 1e-5f && std::abs (ceiling.wallZ - 3.0f) < 1e-5f
+                     && std::abs (floor.wallX - 0.5f) < 1e-5f && std::abs (floor.azimuth - 333.43f) < 0.1f;   // same as the source
+        if (! ok) ++failures;
+        std::printf ("%s  %-55s floor %.2f m %+.1f deg, ceiling %.2f m %+.1f deg\n", ok ? "PASS" : "FAIL",
+                     "image sources: floor and ceiling", floor.distance, floor.elevation,
+                     ceiling.distance, ceiling.elevation);
+    }
+
     // Room step 3a: the early reflection engine without HRIRs (passthrough). An impulse in
     // must come out once per path, at that path's delay, with that path's gain.
     {
         EarlyReflections er;
         er.prepare (48000.0, 256);
-        const std::array<EarlyReflections::Path, 4> paths { { { 0, 100.0f, 0.5f }, { 0, 333.0f, 0.25f },
-                                                              { 0, 700.0f, 0.125f }, { 0, 50.0f, 0.0f } } };
+        const std::array<EarlyReflections::Path, EarlyReflections::numPaths> paths {
+            { { 0, 100.0f, 0.5f }, { 0, 333.0f, 0.25f }, { 0, 700.0f, 0.125f }, { 0, 50.0f, 0.0f },
+              { 0, 900.0f, 0.0625f }, { 0, 20.0f, 0.0f } } };
         std::vector<float> input (1024, 0.0f), outL (1024, 0.0f), outR (1024, 0.0f);
         input[0] = 1.0f;
         for (int start = 0; start < 1024; start += 256)
@@ -242,10 +261,11 @@ int main (int argc, char** argv)
 
         float rest = 0.0f;
         for (size_t i = 0; i < outL.size(); ++i)
-            if (i != 100 && i != 333 && i != 700)
+            if (i != 100 && i != 333 && i != 700 && i != 900)
                 rest = std::max (rest, std::abs (outL[i]));
         const bool ok = std::abs (outL[100] - 0.5f) < 1e-6f && std::abs (outL[333] - 0.25f) < 1e-6f
-                     && std::abs (outL[700] - 0.125f) < 1e-6f && rest < 1e-6f && outR == outL;
+                     && std::abs (outL[700] - 0.125f) < 1e-6f && std::abs (outL[900] - 0.0625f) < 1e-6f
+                     && rest < 1e-6f && outR == outL;
         if (! ok) ++failures;
         std::printf ("%s  %-55s %.3f %.3f %.3f, rest %.1g\n", ok ? "PASS" : "FAIL",
                      "early reflections: delays and gains", outL[100], outL[333], outL[700], rest);
@@ -261,13 +281,32 @@ int main (int argc, char** argv)
         const bool loaded = set.error.isEmpty() && set.left.size() == 360;
         const float ildAt90  = loaded ? 10.0f * std::log10 (energy (set.left[90])  / energy (set.right[90]))  : 0.0f;
         const float ildAt270 = loaded ? 10.0f * std::log10 (energy (set.left[270]) / energy (set.right[270])) : 0.0f;
-        const bool ok = loaded && ildAt90 > 6.0f && ildAt270 < -6.0f;
+        const bool ok = loaded && ildAt90 > 6.0f && ildAt270 < -6.0f && set.sphereLeft.empty();   // CIRC360: no elevations
         failures += ok ? 0 : 1;
         std::printf ("%s  %-55s ILD at 90 deg %+.1f dB, at 270 deg %+.1f dB %s\n", ok ? "PASS" : "FAIL",
                      "SOFA set: 90 deg = left ear louder", ildAt90, ildAt270, set.error.toRawUTF8());
     }
     else
         std::printf ("SKIP  SOFA test (run tools/download_hrirs.sh first)\n");
+
+    // Room step 3b: the whole-sphere set gives the extra table with elevations.
+    // Sound from straight above reaches both ears about equally; from the left, the left ear is louder.
+    const auto sphereFile = sofaFile.getSiblingFile ("HRIR_L2702.sofa");
+    if (sphereFile.existsAsFile())
+    {
+        const auto set = SofaLoader::load (sphereFile, 48000.0);
+        auto energy = [] (const std::vector<float>& ir) { float e = 0; for (float v : ir) e += v * v; return e; };
+        const bool loaded = set.error.isEmpty()
+                         && set.sphereLeft.size() == (size_t) (SofaLoader::numAzimuths * SofaLoader::numElevations);
+        const auto up   = (size_t) SofaLoader::sphereIndex (0.0f, 90.0f);
+        const auto left = (size_t) SofaLoader::sphereIndex (90.0f, 0.0f);
+        const float ildUp   = loaded ? 10.0f * std::log10 (energy (set.sphereLeft[up])   / energy (set.sphereRight[up]))   : 99.0f;
+        const float ildLeft = loaded ? 10.0f * std::log10 (energy (set.sphereLeft[left]) / energy (set.sphereRight[left])) : 0.0f;
+        const bool ok = loaded && std::abs (ildUp) < 2.0f && ildLeft > 6.0f;
+        failures += ok ? 0 : 1;
+        std::printf ("%s  %-55s ILD up %+.1f dB, left %+.1f dB %s\n", ok ? "PASS" : "FAIL",
+                     "SOFA sphere table (L2702)", ildUp, ildLeft, set.error.toRawUTF8());
+    }
 
     std::printf ("\n%s\n", failures == 0 ? "All tests passed." : "Some tests FAILED.");
     return failures == 0 ? 0 : 1;

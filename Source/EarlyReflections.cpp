@@ -22,12 +22,15 @@ void EarlyReflections::prepare (double sampleRate, int maxBlockSize, float maxDe
 }
 
 void EarlyReflections::setImpulseResponses (const std::vector<std::vector<float>>& leftBank,
-                                            const std::vector<std::vector<float>>& rightBank)
+                                            const std::vector<std::vector<float>>& rightBank,
+                                            const std::vector<std::vector<float>>& sphereLeft,
+                                            const std::vector<std::vector<float>>& sphereRight)
 {
     for (size_t p = 0; p < numPaths; ++p)
     {
-        left[p].setImpulseResponses (leftBank);      // takes a copy
-        right[p].setImpulseResponses (rightBank);
+        const bool vertical = p >= (size_t) firstVerticalPath && ! sphereLeft.empty();
+        left[p].setImpulseResponses (vertical ? sphereLeft : leftBank);      // takes a copy
+        right[p].setImpulseResponses (vertical ? sphereRight : rightBank);
     }
 }
 

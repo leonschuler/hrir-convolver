@@ -115,6 +115,7 @@ private:
     // Room, step 3a: the 4 wall reflections, between direct sound and late reverb.
     EarlyReflections earlyReflections;
     std::atomic<float>* earlyReflectionsOn = nullptr;   // bool parameter: 0 or 1
+    std::atomic<bool> hasElevationHrirs { false };       // true: floor/ceiling use the sphere table (3b)
     // Average energy of the loaded HRIRs (1 = passthrough). The reverb is calibrated
     // against it, so the direct/reverb ratio is right whatever the dataset's level is.
     std::atomic<float> directEnergy { 1.0f };

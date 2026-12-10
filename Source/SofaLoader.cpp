@@ -63,9 +63,11 @@ SofaLoader::Result SofaLoader::load (const juce::File& file, double targetSample
     result.left.resize (360);
     result.right.resize (360);
 
-    for (int degree = 0; degree < 360; ++degree)
+    // The measured direction closest to (azimuth, elevation), copied into left/right[index].
+    auto copyNearest = [&] (double azimuth, double elevation, std::vector<std::vector<float>>& left,
+                            std::vector<std::vector<float>>& right, size_t index)
     {
-        const Vec wanted = toVector (degree, 0.0);
+        const Vec wanted = toVector (azimuth, elevation);
         int best = 0;
         double bestDot = -2.0;
 
@@ -78,8 +80,26 @@ SofaLoader::Result SofaLoader::load (const juce::File& file, double targetSample
 
         const float* irLeft  = h->DataIR.values + ((size_t) best * 2 + 0) * (size_t) numSamples;
         const float* irRight = h->DataIR.values + ((size_t) best * 2 + 1) * (size_t) numSamples;
-        result.left[(size_t) degree].assign (irLeft, irLeft + numSamples);
-        result.right[(size_t) degree].assign (irRight, irRight + numSamples);
+        left[index].assign (irLeft, irLeft + numSamples);
+        right[index].assign (irRight, irRight + numSamples);
+    };
+
+    for (int degree = 0; degree < 360; ++degree)
+        copyNearest (degree, 0.0, result.left, result.right, (size_t) degree);
+
+    // 5. Room step 3b: does the file reach above or below ear height? Then also the sphere table.
+    bool hasElevations = false;
+    for (int m = 0; m < (int) h->M; ++m)
+        hasElevations = hasElevations || std::abs (h->SourcePosition.values[3 * m + 1]) > 20.0f;
+
+    if (hasElevations)
+    {
+        result.sphereLeft.resize ((size_t) (numAzimuths * numElevations));
+        result.sphereRight.resize ((size_t) (numAzimuths * numElevations));
+        for (int el = 0; el < numElevations; ++el)
+            for (int az = 0; az < numAzimuths; ++az)
+                copyNearest (az * azimuthStep, el * elevationStep - 90, result.sphereLeft, result.sphereRight,
+                             (size_t) sphereIndex ((float) (az * azimuthStep), (float) (el * elevationStep - 90)));
     }
 
     return result;

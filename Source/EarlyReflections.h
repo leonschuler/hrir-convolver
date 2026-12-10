@@ -3,7 +3,8 @@
 #include "Convolver.h"
 #include <array>
 
-// Room, step 3a: the first reflections from the 4 walls (image source method).
+// Room, step 3a/3b: the first reflections from the 4 walls, the floor and the ceiling
+// (image source method).
 //
 // Each reflection is the source heard again, a little later, a little quieter and from
 // another direction (the wall's). So each one gets:
@@ -18,19 +19,23 @@
 class EarlyReflections
 {
 public:
-    static constexpr int numPaths = 4;
+    static constexpr int numPaths = 6;       // right, left, front, back wall, floor, ceiling
+    static constexpr int firstVerticalPath = 4;
 
     struct Path
     {
-        int direction;          // HRIR index, degrees 0..359
+        int direction;          // HRIR index: degrees 0..359 (walls), sphere index (floor, ceiling)
         float delaySamples;     // relative to the direct sound
         float gain;             // linear, 0 = off
     };
 
     void prepare (double sampleRate, int maxBlockSize, float maxDelaySeconds = 0.3f);
 
-    // Same HRIRs as the direct sound (copied into each path's convolvers).
-    void setImpulseResponses (const std::vector<std::vector<float>>& left, const std::vector<std::vector<float>>& right);
+    // Same HRIRs as the direct sound (copied into each path's convolvers). Floor and ceiling
+    // get the whole-sphere table if there is one (else the same as the walls: ear height).
+    void setImpulseResponses (const std::vector<std::vector<float>>& left, const std::vector<std::vector<float>>& right,
+                              const std::vector<std::vector<float>>& sphereLeft = {},
+                              const std::vector<std::vector<float>>& sphereRight = {});
     void clearImpulseResponses();
 
     // Adds the reflections of 'input' (the dry mono source) to outLeft and outRight.

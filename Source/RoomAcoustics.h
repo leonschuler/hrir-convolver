@@ -43,33 +43,50 @@ namespace RoomAcoustics
     // A flat wall reflects like a mirror. The reflected sound reaches us as if it came from
     // the source's MIRROR IMAGE behind the wall: same distance as the path via the wall,
     // and from the direction of the point where the path hits the wall.
-    // Listener at (0, 0), x to the right, y to the front; the walls are at x = +-W/2, y = +-L/2.
+    // Listener's ears at (0, 0, ear), x to the right, y to the front, z up (all in metres).
+    // The walls are at x = +-W/2 and y = +-L/2, the floor at z = 0, the ceiling at z = H.
+    // The source is at ear height too (z = ear).
     struct ImageSource
     {
-        float x, y;          // where the mirror image is (metres)
-        float distance;      // = length of the path source -> wall -> listener
-        float azimuth;       // degrees, 0 = front, 90 = left (like the direction parameter)
-        float wallX, wallY;  // where the path hits the wall (for drawing it)
+        float x, y, z;              // where the mirror image is
+        float distance;             // = length of the path source -> wall -> listener
+        float azimuth;              // degrees, 0 = front, 90 = left (like the direction parameter)
+        float elevation;            // degrees, 0 = ear height, +90 = straight up, -90 = straight down
+        float wallX, wallY, wallZ;  // where the path hits the wall (for drawing it)
     };
 
-    // The 4 first-order images: right, left, front and back wall.
-    inline std::array<ImageSource, 4> firstOrderImages (float x, float y, float width, float length)
+    // How high the ears are: a standing/sitting person, but never above a low ceiling.
+    inline float earHeight (float roomHeight)  { return std::min (1.6f, roomHeight - 0.3f); }
+
+    // The 6 first-order images: right, left, front, back wall (step 3a), floor, ceiling (3b).
+    inline std::array<ImageSource, 6> firstOrderImages (float x, float y, float width, float length,
+                                                        float height, float ear)
     {
         const float hw = width / 2.0f, hl = length / 2.0f;
-        const float images[4][2] = { {  2 * hw - x, y }, { -2 * hw - x, y },     // mirror in x = +-W/2
-                                     { x,  2 * hl - y }, { x, -2 * hl - y } };   // mirror in y = +-L/2
-        std::array<ImageSource, 4> result {};
-        for (size_t i = 0; i < 4; ++i)
+        const float images[6][3] = { {  2 * hw - x, y, ear }, { -2 * hw - x, y, ear },   // mirror in x = +-W/2
+                                     { x,  2 * hl - y, ear }, { x, -2 * hl - y, ear },   // mirror in y = +-L/2
+                                     { x, y, -ear },          { x, y, 2 * height - ear } };  // floor, ceiling
+        const float planes[6] = { hw, -hw, hl, -hl, 0.0f, height };   // where each wall is
+        const float toDegrees = 180.0f / 3.14159265f;
+
+        std::array<ImageSource, 6> result {};
+        for (size_t i = 0; i < 6; ++i)
         {
-            const float ix = images[i][0], iy = images[i][1];
-            float azimuth = std::atan2 (-ix, iy) * 180.0f / 3.14159265f;
+            const float ix = images[i][0], iy = images[i][1], iz = images[i][2];
+            const float up = iz - ear;                          // height of the image above the ears
+            const float horizontal = std::hypot (ix, iy);
+
+            float azimuth = std::atan2 (-ix, iy) * toDegrees;
             if (azimuth < 0.0f)
                 azimuth += 360.0f;
 
-            // The straight line listener -> image crosses the wall exactly at the reflection point.
-            const bool sideWall = i < 2;
-            const float s = sideWall ? (i == 0 ? hw : -hw) / ix : (i == 2 ? hl : -hl) / iy;
-            result[i] = { ix, iy, std::hypot (ix, iy), azimuth, s * ix, s * iy };
+            // The straight line ears -> image crosses the wall exactly at the reflection point:
+            // the fraction s of the way to the image where it reaches the wall's plane.
+            const float s = i < 2 ? planes[i] / ix
+                          : i < 4 ? planes[i] / iy
+                                  : (planes[i] - ear) / up;     // floor and ceiling: s = 0.5
+            result[i] = { ix, iy, iz, std::hypot (horizontal, up), azimuth, std::atan2 (up, horizontal) * toDegrees,
+                          s * ix, s * iy, ear + s * up };
         }
         return result;
     }

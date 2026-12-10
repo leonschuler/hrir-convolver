@@ -264,11 +264,15 @@ void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     // ROOM, step 3a: the early reflections (image sources, see RoomAcoustics.h). Each one
     // is the source mirrored in a wall: its own direction, a delay of (path - direct path) / c,
     // and the gain wall * 1/path (the same 1/r law as the direct sound).
+    // ROOM, step 3b: + floor and ceiling. They come from below / above, so with a whole-sphere
+    // HRIR set (L2702) they use its table with elevations; otherwise the ear-height HRIR.
     const auto roomSize = getRoomSize();
     const float wall = hasEarlyReflections()
                          ? RoomAcoustics::wallReflectionGain (roomSize.width, roomSize.length, roomSize.height, rt60->load())
                          : 0.0f;
-    const auto images = RoomAcoustics::firstOrderImages (position.x, position.y, roomSize.width, roomSize.length);
+    const auto images = RoomAcoustics::firstOrderImages (position.x, position.y, roomSize.width, roomSize.length,
+                                                         roomSize.height, RoomAcoustics::earHeight (roomSize.height));
+    const bool withElevation = hasElevationHrirs.load();
     const float samplesPerMetre = (float) (currentSampleRate.load() / 343.0);   // speed of sound 343 m/s
     std::array<EarlyReflections::Path, EarlyReflections::numPaths> paths {};
     float reflectionEnergy = 0.0f;
@@ -276,8 +280,10 @@ void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     {
         const float gain = wall / images[p].distance;
         reflectionEnergy += gain * gain;
-        paths[p] = { juce::roundToInt (images[p].azimuth) % 360,
-                     (images[p].distance - position.distance) * samplesPerMetre, gain };
+        const bool vertical = p >= (size_t) EarlyReflections::firstVerticalPath;
+        const int hrirIndex = vertical && withElevation ? SofaLoader::sphereIndex (images[p].azimuth, images[p].elevation)
+                                                        : juce::roundToInt (images[p].azimuth) % 360;
+        paths[p] = { hrirIndex, (images[p].distance - position.distance) * samplesPerMetre, gain };
     }
 
     float makeUp = 1.0f;
@@ -351,6 +357,7 @@ void HRIRConvolverProcessor::clearImpulseResponse()
     convolverLeft.clearImpulseResponse();
     convolverRight.clearImpulseResponse();
     earlyReflections.clearImpulseResponses();
+    hasElevationHrirs = false;
     irFile = juce::File();
     irStatus = "No IR loaded: passthrough";
     directEnergy = 1.0f;                             // passthrough: the source as it is
@@ -408,7 +415,10 @@ juce::String HRIRConvolverProcessor::loadFile (const juce::File& file)
 
         const int length = (int) sofa.left.front().size();
         directEnergy = 0.5f * (RoomAcoustics::averageEnergy (sofa.left) + RoomAcoustics::averageEnergy (sofa.right));
-        earlyReflections.setImpulseResponses (sofa.left, sofa.right);
+        // Swap the tables first, then switch the index type (for one block a floor reflection
+        // may use an index of the other table: Convolver clamps it, so at worst one odd block).
+        earlyReflections.setImpulseResponses (sofa.left, sofa.right, sofa.sphereLeft, sofa.sphereRight);
+        hasElevationHrirs = ! sofa.sphereLeft.empty();
         convolverLeft.setImpulseResponses (std::move (sofa.left));
         convolverRight.setImpulseResponses (std::move (sofa.right));
         rememberFile (file);
@@ -435,6 +445,7 @@ juce::String HRIRConvolverProcessor::loadFile (const juce::File& file)
                          + RoomAcoustics::averageEnergy ({ { audio.getReadPointer (rightChannel), audio.getReadPointer (rightChannel) + length } }));
     // The reflections use the same IR, but only a short one (an HRIR pair): a long room IR
     // already contains its own reflections, and 8 more long convolutions would cost a lot of CPU.
+    hasElevationHrirs = false;
     if (length <= 2048)
         earlyReflections.setImpulseResponses ({ { audio.getReadPointer (0), audio.getReadPointer (0) + length } },
                                               { { audio.getReadPointer (rightChannel), audio.getReadPointer (rightChannel) + length } });

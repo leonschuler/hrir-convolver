@@ -89,7 +89,7 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
 | File | Directions | Used for |
 |---|---|---|
 | `HRIR_CIRC360.sofa` | 360, horizontal plane, 1° steps | Task 3: direction slider |
-| `HRIR_L2702.sofa` | 2702, whole sphere | Later: floor/ceiling reflections |
+| `HRIR_L2702.sofa` | 2702, whole sphere | Floor and ceiling reflections from below / above (Room step 3b) |
 
 ## Structure
 
@@ -129,7 +129,8 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
 9. New UI: 3D room view (Room tab) and top view with a draggable source (Source tab), knobs, room presets;
    source position by angle + distance or by X / Y (both automatable) ✅
 10. Room, step 3a: early reflections from the 4 walls (image sources), each with its own direction, delay and level ✅
-11. Room, step 3b/c: floor and ceiling (needs elevation), second order
+11. Room, step 3b: floor and ceiling reflections, from below / above with the whole-sphere set (`HRIR_L2702.sofa`) ✅
+12. Room, step 3c: second-order reflections
 9. Extensions: early reflections (image source), 2D drag pad, OSC head tracking
 
 ## Contributing

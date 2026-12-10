@@ -1,7 +1,7 @@
 # HRIR Convolver - build script
 # Build:  see README (macOS / Windows / Linux)
 cmake_minimum_required(VERSION 3.22)
-project(HRIR_CONVOLVER VERSION 0.6.0)   # bump when the AU changes, so Logic rescans it
+project(HRIR_CONVOLVER VERSION 0.6.1)   # bump when the AU changes, so Logic rescans it
 
 # Write build/compile_commands.json so editors (clangd in VS Code) know the include paths.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)

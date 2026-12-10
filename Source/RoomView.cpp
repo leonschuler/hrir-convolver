@@ -72,7 +72,7 @@ void RoomView::timerCallback()
 
 float RoomView::earHeight() const
 {
-    return std::min (1.6f, processor.getRoomSize().height - 0.3f);
+    return RoomAcoustics::earHeight (processor.getRoomSize().height);
 }
 
 float RoomView::topScale() const
@@ -210,18 +210,23 @@ void RoomView::paint (juce::Graphics& g)
     if (processor.hasEarlyReflections())
     {
         juce::Path reflections;
-        const auto images = RoomAcoustics::firstOrderImages (source.x, source.y, room.width, room.length);
-        for (const auto& image : images)
+        juce::Path vertical;     // floor + ceiling: only in 3D (from above they'd lie on the direct line)
+        const auto images = RoomAcoustics::firstOrderImages (source.x, source.y, room.width, room.length, H, ear);
+        for (size_t i = 0; i < images.size(); ++i)
         {
-            const auto onWall = P (image.wallX, ear, image.wallY).point;
-            reflections.startNewSubPath (src.point);
-            reflections.lineTo (onWall);
-            reflections.lineTo (listener.point);
-            g.setColour (Theme::accent.withAlpha (0.5f));
+            const bool isVertical = i >= (size_t) EarlyReflections::firstVerticalPath;
+            const auto onWall = P (images[i].wallX, images[i].wallZ, images[i].wallY).point;
+            auto& path = isVertical ? vertical : reflections;
+            path.startNewSubPath (src.point);
+            path.lineTo (onWall);
+            path.lineTo (listener.point);
+            g.setColour (Theme::accent.withAlpha (isVertical ? 0.5f * (1.0f - t) : 0.5f));
             g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre (onWall));
         }
         g.setColour (Theme::accent.withAlpha (0.22f));
         g.strokePath (reflections, juce::PathStrokeType (1.0f));
+        g.setColour (Theme::accent.withAlpha (0.22f * (1.0f - t)));
+        g.strokePath (vertical, juce::PathStrokeType (1.0f));
     }
 
     g.setColour (Theme::text.withAlpha (0.3f));
