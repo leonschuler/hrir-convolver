@@ -1,7 +1,7 @@
 # HRIR Convolver - build script
 # Build:  see README (macOS / Windows / Linux)
 cmake_minimum_required(VERSION 3.22)
-project(HRIR_CONVOLVER VERSION 0.5.0)   # bump when the AU changes, so Logic rescans it
+project(HRIR_CONVOLVER VERSION 0.6.0)   # bump when the AU changes, so Logic rescans it
 
 # Write build/compile_commands.json so editors (clangd in VS Code) know the include paths.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -41,6 +41,7 @@ target_sources(HRIRConvolver PRIVATE
     Source/AudioFileLoader.cpp
     Source/Convolver.cpp
     Source/PartitionedConvolver.cpp
+    Source/EarlyReflections.cpp
     Source/ReverbTail.cpp
     Source/SofaLoader.cpp)
 
@@ -72,6 +73,7 @@ target_sources(ConvolverTests PRIVATE
     tests/ConvolverTests.cpp
     Source/Convolver.cpp
     Source/PartitionedConvolver.cpp
+    Source/EarlyReflections.cpp
     Source/ReverbTail.cpp
     Source/SofaLoader.cpp)
 

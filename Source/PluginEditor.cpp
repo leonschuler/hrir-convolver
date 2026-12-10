@@ -109,13 +109,15 @@ HRIRConvolverEditor::HRIRConvolverEditor (HRIRConvolverProcessor& p)
     angleTab.onClick = [this] { setPositionMode (false); };
     xyTab.onClick    = [this] { setPositionMode (true); };
 
+    earlyReflectionsAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+        audioProcessor.parameters, "earlyReflections", earlyReflectionsToggle);
     keepLoudnessAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         audioProcessor.parameters, "keepLoudness", keepLoudnessToggle);
 
     for (auto* c : std::initializer_list<juce::Component*> {
              &fileButton, &testButton, &menuButton, &roomTab, &sourceTab, &roomView,
              &studioPreset, &livingRoomPreset, &hallPreset,
-             &widthKnob, &lengthKnob, &heightKnob, &reverbTimeKnob, &reverbTrimKnob,
+             &widthKnob, &lengthKnob, &heightKnob, &reverbTimeKnob, &reverbTrimKnob, &earlyReflectionsToggle,
              &angleTab, &xyTab, &directionDial, &distanceKnob, &xyPad, &xKnob, &yKnob,
              &keepLoudnessToggle, &inputMeter, &outputMeter })
         addAndMakeVisible (c);
@@ -177,7 +179,8 @@ void HRIRConvolverEditor::updateVisibility()
     const bool xy = audioProcessor.isXYMode();
 
     for (auto* c : std::initializer_list<juce::Component*> { &studioPreset, &livingRoomPreset, &hallPreset, &widthKnob,
-                                                              &lengthKnob, &heightKnob, &reverbTimeKnob, &reverbTrimKnob })
+                                                              &lengthKnob, &heightKnob, &reverbTimeKnob, &reverbTrimKnob,
+                                                              &earlyReflectionsToggle })
         c->setVisible (! sourceView);
 
     angleTab.setVisible (sourceView);
@@ -353,6 +356,7 @@ void HRIRConvolverEditor::resized()
     heightKnob.setBounds     (780, 144, 80, 94);
     reverbTimeKnob.setBounds (620, 252, 80, 94);
     reverbTrimKnob.setBounds (700, 252, 80, 94);
+    earlyReflectionsToggle.setBounds (620, 362, 240, 36);
 
     // Right panel: Source controls.
     modeTabsArea = { 620, 72, 240, 32 };

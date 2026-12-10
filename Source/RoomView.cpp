@@ -1,5 +1,6 @@
 #include "RoomView.h"
 #include "PluginLookAndFeel.h"
+#include "RoomAcoustics.h"
 
 namespace
 {
@@ -203,6 +204,24 @@ void RoomView::paint (juce::Graphics& g)
         drop.lineTo (srcFloor.point);
         g.setColour (Theme::accent.withAlpha (0.7f * (1.0f - t)));
         strokeDashed (g, drop, 2.0f, 3.0f);
+    }
+
+    // Early reflections: source -> point on the wall -> listener, one path per wall.
+    if (processor.hasEarlyReflections())
+    {
+        juce::Path reflections;
+        const auto images = RoomAcoustics::firstOrderImages (source.x, source.y, room.width, room.length);
+        for (const auto& image : images)
+        {
+            const auto onWall = P (image.wallX, ear, image.wallY).point;
+            reflections.startNewSubPath (src.point);
+            reflections.lineTo (onWall);
+            reflections.lineTo (listener.point);
+            g.setColour (Theme::accent.withAlpha (0.5f));
+            g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre (onWall));
+        }
+        g.setColour (Theme::accent.withAlpha (0.22f));
+        g.strokePath (reflections, juce::PathStrokeType (1.0f));
     }
 
     g.setColour (Theme::text.withAlpha (0.3f));

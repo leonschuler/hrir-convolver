@@ -6,6 +6,7 @@
 #include "../Source/PartitionedConvolver.h"
 #include "../Source/ReverbTail.h"
 #include "../Source/RoomAcoustics.h"
+#include "../Source/EarlyReflections.h"
 #include <cstdio>
 #include <random>
 
@@ -204,6 +205,50 @@ int main (int argc, char** argv)
         if (! ok) ++failures;
         std::printf ("%s  %-55s room %.3f m, hall %.2f m\n", ok ? "PASS" : "FAIL",
                      "critical distance (Sabine)", studio, hall);
+    }
+
+    // Room step 3a: image sources. Source at x = 1 (right), y = 2 (front) in an 8 x 6 m room.
+    // Front wall (y = 3): image at (1, 4), distance sqrt(17) = 4.12 m, direction 346 deg
+    // (a bit right of front). Right wall (x = 4): image at (7, 2), 7.28 m, 286 deg.
+    // Back wall (y = -3): image at (1, -8), path hits the wall at x = 1/8 * 3 = 0.375.
+    // Wall gain: A = 46.4 m^2, S = 180 m^2, alpha = 0.258, sqrt(1 - alpha) = 0.862.
+    {
+        const auto images = RoomAcoustics::firstOrderImages (1.0f, 2.0f, 8.0f, 6.0f);
+        const auto& right = images[0];
+        const auto& front = images[2];
+        const auto& back  = images[3];
+        const float wall = RoomAcoustics::wallReflectionGain (8.0f, 6.0f, 3.0f, 0.5f);
+        const bool ok = std::abs (front.distance - 4.123f) < 0.01f && std::abs (front.azimuth - 345.96f) < 0.1f
+                     && std::abs (right.distance - 7.280f) < 0.01f && std::abs (right.azimuth - 285.95f) < 0.1f
+                     && std::abs (back.wallX - 0.375f) < 0.001f && std::abs (back.wallY + 3.0f) < 0.001f
+                     && std::abs (wall - 0.862f) < 0.002f;
+        if (! ok) ++failures;
+        std::printf ("%s  %-55s front %.2f m %.1f deg, right %.2f m %.1f deg, wall %.3f\n", ok ? "PASS" : "FAIL",
+                     "image sources (first order, 4 walls)", front.distance, front.azimuth,
+                     right.distance, right.azimuth, wall);
+    }
+
+    // Room step 3a: the early reflection engine without HRIRs (passthrough). An impulse in
+    // must come out once per path, at that path's delay, with that path's gain.
+    {
+        EarlyReflections er;
+        er.prepare (48000.0, 256);
+        const std::array<EarlyReflections::Path, 4> paths { { { 0, 100.0f, 0.5f }, { 0, 333.0f, 0.25f },
+                                                              { 0, 700.0f, 0.125f }, { 0, 50.0f, 0.0f } } };
+        std::vector<float> input (1024, 0.0f), outL (1024, 0.0f), outR (1024, 0.0f);
+        input[0] = 1.0f;
+        for (int start = 0; start < 1024; start += 256)
+            er.process (input.data() + start, outL.data() + start, outR.data() + start, 256, paths);
+
+        float rest = 0.0f;
+        for (size_t i = 0; i < outL.size(); ++i)
+            if (i != 100 && i != 333 && i != 700)
+                rest = std::max (rest, std::abs (outL[i]));
+        const bool ok = std::abs (outL[100] - 0.5f) < 1e-6f && std::abs (outL[333] - 0.25f) < 1e-6f
+                     && std::abs (outL[700] - 0.125f) < 1e-6f && rest < 1e-6f && outR == outL;
+        if (! ok) ++failures;
+        std::printf ("%s  %-55s %.3f %.3f %.3f, rest %.1g\n", ok ? "PASS" : "FAIL",
+                     "early reflections: delays and gains", outL[100], outL[333], outL[700], rest);
     }
 
     // Task 3a: the KU100 SOFA file, if it was downloaded (tools/download_hrirs.sh).

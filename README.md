@@ -106,6 +106,8 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
 | `Source/AudioFileLoader.*` | Reads WAV/AIFF/FLAC and resamples to the device rate |
 | `Source/Convolver.*` | FFT convolution with Overlap-Add (Task 2); holds a bank of IRs, one per direction (Task 3) |
 | `Source/PartitionedConvolver.*` | Uniformly partitioned convolution for long IRs (Task 2d) |
+| `Source/EarlyReflections.*` | The wall reflections: a delay line and one HRIR pair per reflection |
+| `Source/RoomAcoustics.h` | Room physics: critical distance, image sources, wall reflection |
 | `Source/ReverbTail.*` | Generates the synthetic late reverb, one decorrelated tail per ear |
 | `Source/SofaLoader.*` | Reads SOFA HRIR datasets into 360 HRIR pairs, one per degree (Task 3a) |
 | `cmake/mysofa.cmake` | Builds [libmysofa](https://github.com/hoene/libmysofa) (`libs/libmysofa`) and zlib if needed |
@@ -126,7 +128,8 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
    - Physical reverb level: room size + RT60 → critical distance (Sabine) → reverb level; "Reverb trim" 0 dB = physical ✅
 9. New UI: 3D room view (Room tab) and top view with a draggable source (Source tab), knobs, room presets;
    source position by angle + distance or by X / Y (both automatable) ✅
-10. Room, step 3: early reflections (image sources)
+10. Room, step 3a: early reflections from the 4 walls (image sources), each with its own direction, delay and level ✅
+11. Room, step 3b/c: floor and ceiling (needs elevation), second order
 9. Extensions: early reflections (image source), 2D drag pad, OSC head tracking
 
 ## Contributing

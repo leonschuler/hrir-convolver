@@ -22,6 +22,7 @@ HRIRConvolverProcessor::HRIRConvolverProcessor()
     positionMode = parameters.getRawParameterValue ("positionMode");
     sourceX     = parameters.getRawParameterValue ("sourceX");
     sourceY     = parameters.getRawParameterValue ("sourceY");
+    earlyReflectionsOn = parameters.getRawParameterValue ("earlyReflections");
     rt60        = parameters.getRawParameterValue ("rt60");
     reverbLevel = parameters.getRawParameterValue ("reverbLevel");
 
@@ -46,6 +47,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HRIRConvolverProcessor::crea
     // Then old parameters keep their positions and new ones are appended at the end.
     //   hint 1: rt60, reverbLevel, azimuth (in that order)   hint 2: distance, keepLoudness
     //   hint 3: roomWidth, roomLength, roomHeight   hint 4: positionMode, sourceX, sourceY
+    //   hint 5: earlyReflections
     // Changing a DEFAULT value is safe (saved projects store their own values).
     // Changing a RANGE is not: automation is stored as 0..1 and would map to new values.
 
@@ -92,6 +94,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout HRIRConvolverProcessor::crea
             juce::ParameterID { id, 4 }, name, juce::NormalisableRange<float> (-20.0f, 20.0f, 0.01f), defaultMetres,
             juce::AudioParameterFloatAttributes().withLabel ("m")));
 
+    // Room step 3a: the first reflections from the 4 walls. A switch, to hear the difference.
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "earlyReflections", 5 }, "Early reflections", true));
+
     // Reverb time: a small room is ~0.3 s, a living room ~0.5 s, a concert hall ~2 s.
     // The skew gives the short times more of the slider.
     juce::NormalisableRange<float> rt60Range (0.2f, 3.0f, 0.01f);
@@ -116,6 +122,7 @@ void HRIRConvolverProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
     testSource.prepare (sampleRate);
     convolverLeft.prepare (samplesPerBlock);
     convolverRight.prepare (samplesPerBlock);
+    earlyReflections.prepare (sampleRate, samplesPerBlock);
 
     reverbScratch.setSize (3, samplesPerBlock);
     reverbGain.reset (sampleRate, 0.05);                 // level changes glide over 50 ms
@@ -252,10 +259,32 @@ void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     // "Keep loudness": scale direct AND reverb by the same factor so the total energy
     // stays what it is at 1 m. The ratio direct/room (the distance cue) is untouched.
     //   energy at 1 m:  1^2      + room^2
-    //   energy at r:    direct^2 + room^2
+    //   energy at r:    direct^2 + reflections^2 + room^2
+    //
+    // ROOM, step 3a: the early reflections (image sources, see RoomAcoustics.h). Each one
+    // is the source mirrored in a wall: its own direction, a delay of (path - direct path) / c,
+    // and the gain wall * 1/path (the same 1/r law as the direct sound).
+    const auto roomSize = getRoomSize();
+    const float wall = hasEarlyReflections()
+                         ? RoomAcoustics::wallReflectionGain (roomSize.width, roomSize.length, roomSize.height, rt60->load())
+                         : 0.0f;
+    const auto images = RoomAcoustics::firstOrderImages (position.x, position.y, roomSize.width, roomSize.length);
+    const float samplesPerMetre = (float) (currentSampleRate.load() / 343.0);   // speed of sound 343 m/s
+    std::array<EarlyReflections::Path, EarlyReflections::numPaths> paths {};
+    float reflectionEnergy = 0.0f;
+    for (size_t p = 0; p < paths.size(); ++p)
+    {
+        const float gain = wall / images[p].distance;
+        reflectionEnergy += gain * gain;
+        paths[p] = { juce::roundToInt (images[p].azimuth) % 360,
+                     (images[p].distance - position.distance) * samplesPerMetre, gain };
+    }
+
     float makeUp = 1.0f;
     if (keepLoudness->load() > 0.5f)
-        makeUp = std::sqrt ((1.0f + room * room) / (direct * direct + room * room));
+        makeUp = std::sqrt ((1.0f + room * room) / (direct * direct + reflectionEnergy + room * room));
+    for (auto& path : paths)
+        path.gain *= makeUp;
 
     directGain.setTargetValue (direct * makeUp);
     if (directGain.isSmoothing())
@@ -272,6 +301,10 @@ void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         buffer.applyGain (0, 0, numSamples, directGain.getTargetValue());
         buffer.applyGain (1, 0, numSamples, directGain.getTargetValue());
     }
+
+    // The reflections are added on top of the direct sound (from the dry copy).
+    earlyReflections.process (reverbScratch.getReadPointer (0), buffer.getWritePointer (0),
+                              buffer.getWritePointer (1), reverbSamples, paths);
 
     // The late reverb: the SAME for every direction (it's diffuse), so it is simply
     // added on top of the direct sound. -60 dB = off (saves CPU).
@@ -317,6 +350,7 @@ void HRIRConvolverProcessor::clearImpulseResponse()
 {
     convolverLeft.clearImpulseResponse();
     convolverRight.clearImpulseResponse();
+    earlyReflections.clearImpulseResponses();
     irFile = juce::File();
     irStatus = "No IR loaded: passthrough";
     directEnergy = 1.0f;                             // passthrough: the source as it is
@@ -374,6 +408,7 @@ juce::String HRIRConvolverProcessor::loadFile (const juce::File& file)
 
         const int length = (int) sofa.left.front().size();
         directEnergy = 0.5f * (RoomAcoustics::averageEnergy (sofa.left) + RoomAcoustics::averageEnergy (sofa.right));
+        earlyReflections.setImpulseResponses (sofa.left, sofa.right);
         convolverLeft.setImpulseResponses (std::move (sofa.left));
         convolverRight.setImpulseResponses (std::move (sofa.right));
         rememberFile (file);
@@ -398,6 +433,13 @@ juce::String HRIRConvolverProcessor::loadFile (const juce::File& file)
     const int rightChannel = audio.getNumChannels() > 1 ? 1 : 0;
     directEnergy = 0.5f * (RoomAcoustics::averageEnergy ({ { audio.getReadPointer (0), audio.getReadPointer (0) + length } })
                          + RoomAcoustics::averageEnergy ({ { audio.getReadPointer (rightChannel), audio.getReadPointer (rightChannel) + length } }));
+    // The reflections use the same IR, but only a short one (an HRIR pair): a long room IR
+    // already contains its own reflections, and 8 more long convolutions would cost a lot of CPU.
+    if (length <= 2048)
+        earlyReflections.setImpulseResponses ({ { audio.getReadPointer (0), audio.getReadPointer (0) + length } },
+                                              { { audio.getReadPointer (rightChannel), audio.getReadPointer (rightChannel) + length } });
+    else
+        earlyReflections.clearImpulseResponses();
     convolverLeft.setImpulseResponse  (audio.getReadPointer (0), length);
     convolverRight.setImpulseResponse (audio.getReadPointer (rightChannel), length);
     rememberFile (file);

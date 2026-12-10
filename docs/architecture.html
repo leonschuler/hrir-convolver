@@ -139,8 +139,10 @@ const ROADMAP = [
   { label: "2d: partitioned convolution", status: "done" },
   { label: "Room 1: late reverb tail", status: "done" },
   { label: "Room 2: distance (1/r)", status: "done" },
-  { label: "Room 3: early reflections", status: "next" },
-  { label: "Drag pad, OSC head tracking", status: "planned" },
+  { label: "New UI: 3D room, draggable source, knobs", status: "done" },
+  { label: "Room 3a: early reflections, 4 walls", status: "done" },
+  { label: "Room 3b/c: floor + ceiling, 2nd order", status: "next" },
+  { label: "OSC head tracking", status: "planned" },
 ];
 
 const NODES = [
@@ -198,9 +200,9 @@ if (! lock.isLocked()) { buffer.clear(); return; }   // never wait` },
     code: `std::atomic<float> inputLevel { 0.0f };          // member
 inputLevel = buffer.getMagnitude (0, numSamples); // in processBlock` },
   { id: "convolution", kind: "function", lane: "audio", x: 60, y: 390, w: 260, h: 44, step: 3,
-    title: "Convolve: left ear + right ear",
+    title: "Convolve: ears + wall reflections",
     name: "Convolver::process() ×2", file: "Source/Convolver.h / .cpp", calledBy: "processBlock (our code)",
-    text: "Task 2c: the mono source in channel 0 is convolved twice, with the right-ear IR into channel 1, then with the left-ear IR into channel 0 (in place). Right first, because channel 0 must still hold the dry source. A stereo IR file is an HRIR pair (channel 1 = left ear, 2 = right ear); a mono IR goes to both ears. Task 3: with a SOFA set loaded, each Convolver holds a bank of 360 HRIR spectra, one per degree. processBlock reads the atomic azimuth ONCE and passes the same index to both ears; switching direction just uses another spectrum from the next block on, while the overlap buffer keeps the old direction's tail ringing out. Task 3d: an abrupt switch clicks, so each Engine has two lanes (IR index + own overlap buffer). On a change, the idle lane gets the new IR, is warmed up with the last block of input (history), and for one block both lanes run: old fades out, new fades in (raised cosine, gains sum to 1). Each Convolver uses the FFT and Overlap-Add, per block: zero-pad to fftSize, FFT, multiply with the IR spectrum, inverse FFT, add into the overlap buffer, output the first n samples, shift. fftSize ≥ block + IR length − 1, so the circular FFT convolution equals normal convolution. With no IR loaded it passes audio through. Verified by tests/ConvolverTests.cpp against direct convolution.",
+    text: "Task 2c: the mono source in channel 0 is convolved twice, with the right-ear IR into channel 1, then with the left-ear IR into channel 0 (in place). Right first, because channel 0 must still hold the dry source. A stereo IR file is an HRIR pair (channel 1 = left ear, 2 = right ear); a mono IR goes to both ears. Task 3: with a SOFA set loaded, each Convolver holds a bank of 360 HRIR spectra, one per degree. processBlock reads the atomic azimuth ONCE and passes the same index to both ears; switching direction just uses another spectrum from the next block on, while the overlap buffer keeps the old direction's tail ringing out. Task 3d: an abrupt switch clicks, so each Engine has two lanes (IR index + own overlap buffer). On a change, the idle lane gets the new IR, is warmed up with the last block of input (history), and for one block both lanes run: old fades out, new fades in (raised cosine, gains sum to 1). Each Convolver uses the FFT and Overlap-Add, per block: zero-pad to fftSize, FFT, multiply with the IR spectrum, inverse FFT, add into the overlap buffer, output the first n samples, shift. fftSize ≥ block + IR length − 1, so the circular FFT convolution equals normal convolution. With no IR loaded it passes audio through. Verified by tests/ConvolverTests.cpp against direct convolution. ROOM 3a (EarlyReflections): the source is mirrored in each of the 4 walls (image source method, RoomAcoustics::firstOrderImages). Each mirror image is one reflection with its own direction, a delay of (path via the wall − direct path) / 343 m/s and a gain of wall × 1/path. The wall gain is sqrt(1 − α), with α = Sabine's A / surface, so a shorter RT60 also gives weaker reflections. One ring buffer holds the dry source; each path reads it at its own (gliding) delay and goes through its own pair of Convolvers with the same HRIR set, so each reflection is heard from its wall's direction.",
     code: `const int direction = juce::roundToInt (azimuth.load()) % 360;   // read once
 
 const float* source = buffer.getReadPointer (0);

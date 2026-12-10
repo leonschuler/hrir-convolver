@@ -74,6 +74,8 @@ private:
     // Right: Room panel
     juce::TextButton studioPreset { "Studio" }, livingRoomPreset { "Living room" }, hallPreset { "Hall" };
     Knob widthKnob, lengthKnob, heightKnob, reverbTimeKnob, reverbTrimKnob;
+    juce::ToggleButton earlyReflectionsToggle { "Early reflections" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> earlyReflectionsAttachment;
 
     // Right: Source panel
     juce::TextButton angleTab { "Angle" }, xyTab { "X / Y" };
