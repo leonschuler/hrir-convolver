@@ -19,6 +19,9 @@ HRIRConvolverProcessor::HRIRConvolverProcessor()
     roomWidth   = parameters.getRawParameterValue ("roomWidth");
     roomLength  = parameters.getRawParameterValue ("roomLength");
     roomHeight  = parameters.getRawParameterValue ("roomHeight");
+    positionMode = parameters.getRawParameterValue ("positionMode");
+    sourceX     = parameters.getRawParameterValue ("sourceX");
+    sourceY     = parameters.getRawParameterValue ("sourceY");
     rt60        = parameters.getRawParameterValue ("rt60");
     reverbLevel = parameters.getRawParameterValue ("reverbLevel");
 
@@ -42,7 +45,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HRIRConvolverProcessor::crea
     //   2. A new parameter gets a version hint HIGHER than every existing one.
     // Then old parameters keep their positions and new ones are appended at the end.
     //   hint 1: rt60, reverbLevel, azimuth (in that order)   hint 2: distance, keepLoudness
-    //   hint 3: roomWidth, roomLength, roomHeight
+    //   hint 3: roomWidth, roomLength, roomHeight   hint 4: positionMode, sourceX, sourceY
     // Changing a DEFAULT value is safe (saved projects store their own values).
     // Changing a RANGE is not: automation is stored as 0..1 and would map to new values.
 
@@ -66,15 +69,28 @@ juce::AudioProcessorValueTreeState::ParameterLayout HRIRConvolverProcessor::crea
 
     // Room size in metres. Default 8 x 6 x 3 m = 144 m^3: with RT60 0.5 s the critical
     // distance is ~1 m, so at the default distance direct sound and reverb are equally loud.
-    auto addRoomSize = [&layout] (const char* id, const char* name, float maxMetres, float defaultMetres)
+    // The skew gives small rooms more of the knob (centre of the knob = centreMetres).
+    auto addRoomSize = [&layout] (const char* id, const char* name, float maxMetres, float defaultMetres, float centreMetres)
     {
+        juce::NormalisableRange<float> range (2.0f, maxMetres, 0.1f);
+        range.setSkewForCentre (centreMetres);
         layout.add (std::make_unique<juce::AudioParameterFloat> (
-            juce::ParameterID { id, 3 }, name, juce::NormalisableRange<float> (2.0f, maxMetres, 0.1f),
-            defaultMetres, juce::AudioParameterFloatAttributes().withLabel ("m")));
+            juce::ParameterID { id, 3 }, name, range, defaultMetres,
+            juce::AudioParameterFloatAttributes().withLabel ("m")));
     };
-    addRoomSize ("roomWidth",  "Room width",  30.0f, 8.0f);     // left - right
-    addRoomSize ("roomLength", "Room length", 40.0f, 6.0f);     // front - back
-    addRoomSize ("roomHeight", "Room height", 15.0f, 3.0f);
+    addRoomSize ("roomWidth",  "Room width",  30.0f, 8.0f, 8.0f);     // left - right
+    addRoomSize ("roomLength", "Room length", 40.0f, 6.0f, 8.0f);     // front - back
+    addRoomSize ("roomHeight", "Room height", 15.0f, 3.0f, 4.0f);
+
+    // Two ways to place the source (new UI): "Angle" uses azimuth + distance (automate the
+    // direction to circle around you), "X / Y" uses sourceX + sourceY in metres
+    // (x = to the right, y = to the front; automate both to move freely).
+    layout.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "positionMode", 4 }, "Position mode", juce::StringArray { "Angle", "X / Y" }, 0));
+    for (auto [id, name, defaultMetres] : { std::tuple { "sourceX", "Source X", 0.0f }, std::tuple { "sourceY", "Source Y", 1.0f } })
+        layout.add (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { id, 4 }, name, juce::NormalisableRange<float> (-20.0f, 20.0f, 0.01f), defaultMetres,
+            juce::AudioParameterFloatAttributes().withLabel ("m")));
 
     // Reverb time: a small room is ~0.3 s, a living room ~0.5 s, a concert hall ~2 s.
     // The skew gives the short times more of the slider.
@@ -104,7 +120,7 @@ void HRIRConvolverProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
     reverbScratch.setSize (3, samplesPerBlock);
     reverbGain.reset (sampleRate, 0.05);                 // level changes glide over 50 ms
     directGain.reset (sampleRate, 0.05);
-    directGain.setCurrentAndTargetValue (1.0f / distance->load());   // glides to the exact value in the first block
+    directGain.setCurrentAndTargetValue (1.0f / getSourcePosition().distance);   // glides to the exact value in the first block
     rebuildReverbIfNeeded();
 
     // The IRs were resampled for the old sample rate (e.g. Logic switched from 48 to 44.1 kHz):
@@ -206,7 +222,8 @@ void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     // TASK 3c: pick the HRIR for the current direction. With a SOFA set loaded, each
     // convolver holds 360 HRIRs, one per degree; read the direction ONCE so both ears
     // use the same one. (A single IR file ignores the index.)
-    const int direction = juce::roundToInt (azimuth->load()) % 360;
+    const auto position = getSourcePosition();          // from Angle or X / Y, kept inside the room
+    const int direction = juce::roundToInt (position.azimuth) % 360;
 
     // ROOM, step 1: keep a copy of the dry source for the reverb tail (the HRIR
     // convolution below overwrites channel 0). The scratch buffer was sized in prepareToPlay.
@@ -222,7 +239,7 @@ void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     // it fills the whole space evenly. So the direct-to-reverb ratio falls with distance,
     // and that ratio is the strongest cue our ears use to judge how far away a sound is.
     const float level  = reverbLevel->load();
-    const float direct = 1.0f / distance->load();                                  // 1/r, gain 1 at 1 m
+    const float direct = 1.0f / position.distance;                                 // 1/r, gain 1 at 1 m
 
     // The reverb level follows from the room (Room step 2b). Energies, relative to the
     // direct sound at 1 m:  direct = 1/r^2,  reverb = 1/r_c^2  (equal at r = r_c).
@@ -303,6 +320,35 @@ void HRIRConvolverProcessor::clearImpulseResponse()
     irFile = juce::File();
     irStatus = "No IR loaded: passthrough";
     directEnergy = 1.0f;                             // passthrough: the source as it is
+}
+
+HRIRConvolverProcessor::RoomSize HRIRConvolverProcessor::getRoomSize() const
+{
+    return { roomWidth->load(), roomLength->load(), roomHeight->load() };
+}
+
+HRIRConvolverProcessor::SourcePosition HRIRConvolverProcessor::getSourcePosition() const
+{
+    // 1. Where the parameters put the source, as x (right) and y (front) in metres.
+    //    Angle mode: azimuth 0 = front, 90 = left, so x = -d sin(az), y = d cos(az).
+    float x = sourceX->load(), y = sourceY->load();
+    if (! isXYMode())
+    {
+        const float az = juce::degreesToRadians (azimuth->load());
+        x = -distance->load() * std::sin (az);
+        y =  distance->load() * std::cos (az);
+    }
+
+    // 2. Keep it inside the room (20 cm from the walls): you can't stand behind a wall.
+    const auto room = getRoomSize();
+    x = juce::jlimit (-room.width  / 2 + 0.2f, room.width  / 2 - 0.2f, x);
+    y = juce::jlimit (-room.length / 2 + 0.2f, room.length / 2 - 0.2f, y);
+
+    // 3. Back to direction + distance: that's what the audio code needs.
+    float azimuthDegrees = juce::radiansToDegrees (std::atan2 (-x, y));
+    if (azimuthDegrees < 0.0f)
+        azimuthDegrees += 360.0f;
+    return { x, y, azimuthDegrees, std::max (0.3f, std::hypot (x, y)) };
 }
 
 float HRIRConvolverProcessor::getCriticalDistance() const

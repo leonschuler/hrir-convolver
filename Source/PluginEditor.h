@@ -1,68 +1,95 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "PluginLookAndFeel.h"
 #include "LevelMeter.h"
+#include "RoomView.h"
+#include "SourceControls.h"
+
+// One knob: a rotary slider attached to a parameter, with its value and name below.
+// Drag up/down to turn it, double-click to go back to the default.
+class Knob final : public juce::Component
+{
+public:
+    Knob (juce::AudioProcessorValueTreeState& state, const juce::String& parameterId, juce::String name,
+          std::function<juce::String (double)> format, juce::Colour colour);
+
+    void paint (juce::Graphics&) override;       // value and name text
+    void resized() override;
+
+    juce::Slider slider;
+
+private:
+    juce::String name;
+    std::function<juce::String (double)> format;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+};
 
 // The "GUI side" of the plugin: the window you see.
 // It runs on the message (GUI) thread, separate from the audio thread.
+//
+//  ┌ header: name, status, HRIR file, test signal, ... menu ──────────────────────┐
+//  │ [Room | Source]                         │ Room panel  (presets + 5 knobs)    │
+//  │ RoomView: the room in 3D / from above   │   or                               │
+//  │ Direction · Distance · Direct vs reverb │ Source panel (Angle: dial, X/Y: pad) │
+//  │                                         │ Keep loudness, meters              │
+//  └──────────────────────────────────────────────────────────────────────────────┘
 class HRIRConvolverEditor final : public juce::AudioProcessorEditor,
                                   private juce::Timer
 {
 public:
     explicit HRIRConvolverEditor (HRIRConvolverProcessor&);
+    ~HRIRConvolverEditor() override;
 
     // ===== Called by JUCE (override) ======================================
-    void paint (juce::Graphics&) override;   // draws the window
+    void paint (juce::Graphics&) override;   // draws the window (texts, dividers)
     void resized() override;                 // positions child components
 
 private:
-    void timerCallback() override;           // 30x per second: update the meters
+    void timerCallback() override;           // 30x per second: meters, texts, button states
 
     // ===== Called by our code =============================================
-    void chooseTestFile();                   // opens the file dialog (load sound file button)
-    void chooseImpulseResponse();            // opens the file dialog (load IR button)
-    void updateSourceControls();             // label text + greyed-out state of section 1
-    void updateDirectionControls();          // direction slider only makes sense with a SOFA set
-    juce::File startFolderFor (const juce::String& projectSubfolder) const;   // where a file dialog opens
+    void showView (bool sourceView);         // Room / Source tab
+    void setPositionMode (bool xy);          // Angle / X/Y tab (keeps the source where it is)
+    void updateVisibility();                 // which panel's controls are shown
+    void setParameter (const juce::String& id, float value);   // one change, as one gesture
+    void showMenu();                         // the "..." menu: files and test signal
+    void chooseTestFile();                   // file dialog: sound to play
+    void chooseImpulseResponse();            // file dialog: HRIR set or IR
+    juce::File startFolderFor (const juce::String& projectSubfolder) const;
 
     // ===== Members ========================================================
     HRIRConvolverProcessor& audioProcessor;  // access to the audio side
+    PluginLookAndFeel lookAndFeel;           // declared first: destroyed last
 
-    // Section 1: SOURCE (what you hear)
-    juce::ToggleButton testSourceToggle   { "Use test signal instead of input" };
-    juce::TextButton   noiseBurstsButton  { "Noise bursts" };
-    juce::TextButton   loadTestFileButton { "Load sound file..." };
-    juce::Label        testFileLabel;
+    // Header
+    juce::TextButton fileButton, testButton { "Test signal" }, menuButton { "..." };
+    juce::String status;                     // grey text in the header
+    bool statusIsWarning = false;
 
-    // Section 2: DIRECTION FILTER (where it comes from)
-    juce::TextButton   loadIrButton { "Load IR / SOFA..." };
-    juce::TextButton   clearIrButton { "Clear" };
-    juce::Label        irLabel;
-    juce::Label        directionLabel;
-    juce::Slider       directionSlider;      // Task 3b: 0..359 degrees
-    juce::Label        directionHint;
-    juce::Label        distanceLabel;
-    juce::Slider       distanceSlider;       // Room step 2
-    juce::ToggleButton keepLoudnessToggle { "Keep loudness (distance changes only the direct/reverb ratio)" };
+    // Left: the room
+    juce::TextButton roomTab { "Room" }, sourceTab { "Source" };
+    RoomView roomView;
+
+    // Right: Room panel
+    juce::TextButton studioPreset { "Studio" }, livingRoomPreset { "Living room" }, hallPreset { "Hall" };
+    Knob widthKnob, lengthKnob, heightKnob, reverbTimeKnob, reverbTrimKnob;
+
+    // Right: Source panel
+    juce::TextButton angleTab { "Angle" }, xyTab { "X / Y" };
+    DirectionDial directionDial;
+    Knob distanceKnob;
+    XYPad xyPad;
+    Knob xKnob, yKnob;
+
+    // Right: always
+    juce::ToggleButton keepLoudnessToggle { "Keep loudness" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keepLoudnessAttachment;
-    // Connects the slider to the "azimuth" parameter (both ways). Declared after the slider,
-    // so it is destroyed first (members are destroyed in reverse order).
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> directionAttachment, distanceAttachment;
+    LevelMeter inputMeter  { "IN",  Theme::textDim };
+    LevelMeter outputMeter { "OUT", Theme::accent };
 
-    // Section 3: ROOM (late reverb tail)
-    juce::Label  rt60Label, reverbLevelLabel;
-    juce::Slider rt60Slider, reverbLevelSlider;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> rt60Attachment, reverbLevelAttachment;
-    juce::Label  roomSizeLabel { {}, "Room W x L x H" };
-    juce::Slider roomWidthSlider, roomLengthSlider, roomHeightSlider;     // Room step 2b
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> roomWidthAttachment, roomLengthAttachment,
-                                                                          roomHeightAttachment;
-    juce::Label  criticalDistanceLabel;          // "critical distance 0.97 m", updated by the timer
-    LevelMeter         inputMeter  { "IN" };
-    LevelMeter         outputMeter { "OUT" };
-
-    // Where paint() draws the two section headings (set in resized()).
-    juce::Rectangle<int> sourceHeading, filterHeading, roomHeading;
+    // Text areas painted in paint() (set in resized()).
+    juce::Rectangle<int> statusArea, viewTabsArea, viewHintArea, readoutArea, modeTabsArea, modeHintArea, directionTextArea;
 
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::File lastIrFolder, lastSoundFolder;   // file dialogs reopen where you last picked a file

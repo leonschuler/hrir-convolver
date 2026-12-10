@@ -1,7 +1,7 @@
 # HRIR Convolver - build script
 # Build:  see README (macOS / Windows / Linux)
 cmake_minimum_required(VERSION 3.22)
-project(HRIR_CONVOLVER VERSION 0.4.0)   # bump when the AU changes, so Logic rescans it
+project(HRIR_CONVOLVER VERSION 0.5.0)   # bump when the AU changes, so Logic rescans it
 
 # Write build/compile_commands.json so editors (clangd in VS Code) know the include paths.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -33,6 +33,9 @@ juce_add_plugin(HRIRConvolver
 target_sources(HRIRConvolver PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
+    Source/PluginLookAndFeel.cpp
+    Source/RoomView.cpp
+    Source/SourceControls.cpp
     Source/LevelMeter.cpp
     Source/TestSource.cpp
     Source/AudioFileLoader.cpp

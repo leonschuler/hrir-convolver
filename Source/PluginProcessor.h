@@ -63,6 +63,16 @@ public:
     int getImpulseResponseLength() const;
     int getNumDirections() const          { return convolverLeft.getNumImpulseResponses(); }
     float getCriticalDistance() const;    // metres, from room size and RT60 (for the GUI)
+    juce::String getImpulseResponseName() const { return irFile.getFileName(); }   // "" = none loaded
+
+    struct RoomSize { float width, length, height; };              // metres
+    RoomSize getRoomSize() const;
+
+    // Where the source really is: from the Angle or X / Y parameters, kept inside the room.
+    // x = metres to the right, y = metres to the front; azimuth 0 = front, 90 = left.
+    struct SourcePosition { float x, y, azimuth, distance; };
+    SourcePosition getSourcePosition() const;
+    bool isXYMode() const                 { return positionMode->load() > 0.5f; }
     juce::String getImpulseResponseStatus() const { return irStatus; }   // text for the GUI label
 
     // The plugin's parameters: what Logic can automate and saves with the project.
@@ -70,6 +80,7 @@ public:
     //   "distance":    source distance in metres (direct sound gets quieter, reverb stays)
     //   "keepLoudness": distance changes only the direct-to-reverb ratio, not the total level
     //   "roomWidth", "roomLength", "roomHeight": room size in metres (sets the reverb level)
+    //   "positionMode": Angle (azimuth + distance) or X / Y (sourceX + sourceY, metres)
     //   "rt60":        reverb time in seconds (how long the room rings)
     //   "reverbLevel": trim in dB on top of the physical reverb level (0 = physical, -60 = off)
     // The GUI slider is connected to it; the audio thread reads it once per block.
@@ -95,6 +106,9 @@ private:
     std::atomic<float>* roomWidth = nullptr;
     std::atomic<float>* roomLength = nullptr;
     std::atomic<float>* roomHeight = nullptr;
+    std::atomic<float>* positionMode = nullptr;         // 0 = Angle, 1 = X / Y
+    std::atomic<float>* sourceX = nullptr;
+    std::atomic<float>* sourceY = nullptr;
     // Average energy of the loaded HRIRs (1 = passthrough). The reverb is calibrated
     // against it, so the direct/reverb ratio is right whatever the dataset's level is.
     std::atomic<float> directEnergy { 1.0f };

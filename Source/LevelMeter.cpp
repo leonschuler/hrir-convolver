@@ -1,7 +1,7 @@
 #include "LevelMeter.h"
 
-LevelMeter::LevelMeter (juce::String labelText)
-    : label (std::move (labelText))
+LevelMeter::LevelMeter (juce::String labelText, juce::Colour barColour)
+    : label (std::move (labelText)), colour (barColour)
 {
 }
 
@@ -16,16 +16,17 @@ void LevelMeter::paint (juce::Graphics& g)
 {
     auto area = getLocalBounds().toFloat();
 
-    g.setColour (juce::Colours::grey);
-    g.setFont (juce::FontOptions (13.0f));
-    g.drawText (label, area.removeFromLeft (40.0f), juce::Justification::centredLeft);
+    g.setColour (juce::Colour (0xff9a9ba2));
+    g.setFont (juce::FontOptions (11.0f));
+    g.drawText (label, area.removeFromLeft (36.0f), juce::Justification::centredLeft);
 
-    g.setColour (juce::Colour (0xff2c2e35));
-    g.fillRoundedRectangle (area, 3.0f);
+    area = area.withSizeKeepingCentre (area.getWidth(), 4.0f);     // a thin bar
+    g.setColour (juce::Colour (0xff2e3036));
+    g.fillRoundedRectangle (area, 2.0f);
 
     // Show level in dB: -60 dB = empty, 0 dB = full.
     const float db       = juce::Decibels::gainToDecibels (level, -60.0f);
     const float fraction = juce::jmap (db, -60.0f, 0.0f, 0.0f, 1.0f);
-    g.setColour (db > -1.0f ? juce::Colours::red : juce::Colour (0xff4fc38a));
-    g.fillRoundedRectangle (area.withWidth (area.getWidth() * fraction), 3.0f);
+    g.setColour (db > -1.0f ? juce::Colours::red : colour);
+    g.fillRoundedRectangle (area.withWidth (area.getWidth() * fraction), 2.0f);
 }

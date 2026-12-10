@@ -242,18 +242,22 @@ std::copy (overlap.begin(), overlap.begin() + numSamples, output); // finished s
   { id: "editor-ctor", kind: "function", lane: "gui", x: 400, y: 172, w: 220, h: 40,
     title: "Constructor: wire up",
     name: "HRIRConvolverEditor(...)", file: "Source/PluginEditor.cpp", calledBy: "createEditor()",
-    text: "Stores the processor reference, connects the buttons with lambdas, adds the child components and starts the 30 Hz timer.",
+    text: "Stores the processor reference, creates the knobs (each one attached to a parameter), sets our LookAndFeel (the 'skin'), connects the buttons with lambdas, adds the child components and starts the 30 Hz timer.",
     code: `HRIRConvolverEditor::HRIRConvolverEditor (HRIRConvolverProcessor& p)
-    : AudioProcessorEditor (&p), audioProcessor (p)
+    : AudioProcessorEditor (&p), audioProcessor (p),
+      roomView (p),
+      widthKnob (p.parameters, "roomWidth", "Width", metres, Theme::head),
+      ...
 {
-    loadTestFileButton.onClick = [this] { chooseTestFile(); };
+    setLookAndFeel (&lookAndFeel);
+    fileButton.onClick = [this] { chooseImpulseResponse(); };
     ...
     startTimerHz (30);
 }` },
   { id: "buttons", kind: "runnable", lane: "gui", x: 400, y: 262, w: 220, h: 44,
-    title: "Buttons + direction slider",
-    name: "onClick lambdas", file: "Source/PluginEditor.cpp", calledBy: "JUCE, when you click",
-    text: "The window has two sections. 1 SOURCE (what you hear): the toggle switches the test signal on or off (an atomic bool); 'Noise bursts' drops the file (useNoiseBursts swaps in an empty buffer); 'Load sound file' reads a sound for the TestSource. A file shorter than 100 ms gets an orange warning, because it is probably an IR loaded with the wrong button. 2 DIRECTION FILTER: 'Load IR / SOFA' reads a WAV IR or a SOFA HRIR set (SofaLoader + libmysofa: nearest measured direction for every degree, resampled to the device rate). The direction slider (0–359°, 90° = left) only writes an atomic float in the processor. 'Load IR' reads an impulse response (AudioFileLoader: read + resample, max 3 s) and hands it to both Convolvers (left and right ear), each of which builds a complete new FFT engine on the GUI thread and swaps it in under a lock.",
+    title: "Room view, knobs, dial",
+    name: "RoomView, Knob, DirectionDial, XYPad", file: "Source/RoomView.cpp, SourceControls.cpp, PluginEditor.cpp", calledBy: "JUCE, when you click or drag",
+    text: "Left: RoomView draws the room as a 3D wireframe (project() turns metres into screen points: turn, tilt, perspective). The Source tab animates the camera to the top view, where you drag the source. Right: the Room panel (presets + 5 knobs) or the Source panel (Angle: dial + distance knob; X / Y: pad + 2 knobs). Every control writes a PARAMETER (via SliderAttachment or ParameterAttachment with begin/endGesture, so Logic records automation); the audio thread reads the parameter's atomic. The header has the HRIR file button, the test signal button and a '...' menu. Older notes on loading files: 1 SOURCE (what you hear): the toggle switches the test signal on or off (an atomic bool); 'Noise bursts' drops the file (useNoiseBursts swaps in an empty buffer); 'Load sound file' reads a sound for the TestSource. A file shorter than 100 ms gets an orange warning, because it is probably an IR loaded with the wrong button. 2 DIRECTION FILTER: 'Load IR / SOFA' reads a WAV IR or a SOFA HRIR set (SofaLoader + libmysofa: nearest measured direction for every degree, resampled to the device rate). The direction slider (0–359°, 90° = left) only writes an atomic float in the processor. 'Load IR' reads an impulse response (AudioFileLoader: read + resample, max 3 s) and hands it to both Convolvers (left and right ear), each of which builds a complete new FFT engine on the GUI thread and swaps it in under a lock.",
     code: `testSourceToggle.onClick = [this]
 {
     audioProcessor.getTestSource().setEnabled (testSourceToggle.getToggleState());
@@ -261,7 +265,7 @@ std::copy (overlap.begin(), overlap.begin() + numSamples, output); // finished s
   { id: "timer", kind: "runnable", lane: "gui", x: 400, y: 326, w: 220, h: 172,
     title: "Timer (30 Hz)", sub: "reads both levels",
     name: "timerCallback()", file: "Source/PluginEditor.cpp", calledBy: "JUCE's timer, 30 times per second",
-    text: "Polls the two atomic level values from the processor and hands them to the meters. The GUI pulls the values; the audio thread never pushes anything to the GUI.",
+    text: "Polls the two atomic level values from the processor and hands them to the meters, and refreshes the texts (direction, distance, direct vs reverb), the preset highlight and the Angle / X / Y tabs (the mode can be automated). The GUI pulls the values; the audio thread never pushes anything to the GUI.",
     code: `void HRIRConvolverEditor::timerCallback()
 {
     inputMeter.setLevel (audioProcessor.getInputLevel());

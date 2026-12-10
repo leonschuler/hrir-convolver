@@ -97,7 +97,10 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
 |---|---|
 | `CMakeLists.txt` | Build script: which formats, which JUCE modules |
 | `Source/PluginProcessor.*` | Audio side: `processBlock()` runs on the real-time audio thread |
-| `Source/PluginEditor.*` | GUI side: the plugin window, runs on the message thread |
+| `Source/PluginEditor.*` | GUI side: the plugin window (layout, tabs, knobs, header menu), runs on the message thread |
+| `Source/RoomView.*` | The room as a 3D wireframe (spins, drag to turn) and from above (drag the source) |
+| `Source/SourceControls.*` | Direction dial (Angle mode) and XY pad (X / Y mode) |
+| `Source/PluginLookAndFeel.*` | Colours and how knobs, switches and buttons are drawn |
 | `Source/TestSource.*` | Built-in test signal (noise bursts / looping WAV) for testing |
 | `Source/LevelMeter.*` | The IN/OUT level meters |
 | `Source/AudioFileLoader.*` | Reads WAV/AIFF/FLAC and resamples to the device rate |
@@ -121,6 +124,9 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
 7. Room, step 1: synthetic late reverb tail, decorrelated per ear (RT60 + level) ✅
 8. Room, step 2: distance (direct sound 1/r, reverb stays; optional "Keep loudness") ✅
    - Physical reverb level: room size + RT60 → critical distance (Sabine) → reverb level; "Reverb trim" 0 dB = physical ✅
+9. New UI: 3D room view (Room tab) and top view with a draggable source (Source tab), knobs, room presets;
+   source position by angle + distance or by X / Y (both automatable) ✅
+10. Room, step 3: early reflections (image sources)
 9. Extensions: early reflections (image source), 2D drag pad, OSC head tracking
 
 ## Contributing

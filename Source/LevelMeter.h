@@ -8,7 +8,7 @@
 class LevelMeter final : public juce::Component
 {
 public:
-    explicit LevelMeter (juce::String labelText);
+    LevelMeter (juce::String labelText, juce::Colour barColour);
 
     // ===== Called by JUCE (override) ======================================
     void paint (juce::Graphics& g) override;
@@ -18,5 +18,6 @@ public:
 
 private:
     juce::String label;
+    juce::Colour colour;
     float level = 0.0f;
 };
