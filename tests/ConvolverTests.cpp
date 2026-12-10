@@ -210,6 +210,37 @@ int main (int argc, char** argv)
                      "critical distance (Sabine)", studio, hall);
     }
 
+    // Shared spectra: two convolvers with the SAME bank use one copy of the spectra and give
+    // exactly the same result as a convolver with its own copy.
+    {
+        std::mt19937 random (7);
+        std::uniform_real_distribution<float> noise (-1.0f, 1.0f);
+        std::vector<std::vector<float>> irs (8, std::vector<float> (100));
+        for (auto& ir : irs) for (auto& x : ir) x = noise (random);
+
+        auto shared = std::make_shared<ImpulseResponseBank> (irs);
+        Convolver a, b, own;
+        for (auto* c : { &a, &b, &own }) c->prepare (256);
+        a.setBank (shared);
+        b.setBank (shared);
+        own.setImpulseResponses (irs);
+
+        std::vector<float> input (256), outA (256), outB (256), outOwn (256);
+        bool same = true;
+        for (int block = 0; block < 20; ++block)
+        {
+            for (auto& x : input) x = noise (random);
+            a.process (input.data(), outA.data(), 256, block % 8);
+            b.process (input.data(), outB.data(), 256, (block + 3) % 8);
+            own.process (input.data(), outOwn.data(), 256, block % 8);
+            same = same && outA == outOwn;
+        }
+        const bool onlyOnce = shared->spectraFor (256) == shared->spectraFor (256);   // same pointer
+        const bool ok = same && onlyOnce;
+        if (! ok) ++failures;
+        std::printf ("%s  %-55s\n", ok ? "PASS" : "FAIL", "shared spectra: one copy, same output");
+    }
+
     // Room step 3a: image sources. Source at x = 1 (right), y = 2 (front) in an 8 x 6 m room.
     // Front wall (y = 3): image at (1, 4), distance sqrt(17) = 4.12 m, direction 346 deg
     // (a bit right of front). Right wall (x = 4): image at (7, 2), 7.28 m, 286 deg.

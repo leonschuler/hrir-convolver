@@ -1,7 +1,7 @@
 # HRIR Convolver - build script
 # Build:  see README (macOS / Windows / Linux)
 cmake_minimum_required(VERSION 3.22)
-project(HRIR_CONVOLVER VERSION 0.6.3)   # bump when the AU changes, so Logic rescans it
+project(HRIR_CONVOLVER VERSION 0.6.4)   # bump when the AU changes, so Logic rescans it
 
 # Write build/compile_commands.json so editors (clangd in VS Code) know the include paths.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -92,3 +92,22 @@ hrir_use_builtin_set(ConvolverTests)
 
 enable_testing()
 add_test(NAME convolver COMMAND ConvolverTests ${CMAKE_SOURCE_DIR}/hrir-data/HRIR_CIRC360.sofa)
+
+# CPU benchmark of the audio part (not a test; run it by hand, in a Release build).
+juce_add_console_app(Benchmark PRODUCT_NAME "Benchmark")
+target_sources(Benchmark PRIVATE
+    tools/Benchmark.cpp
+    Source/Convolver.cpp
+    Source/PartitionedConvolver.cpp
+    Source/EarlyReflections.cpp
+    Source/ReverbTail.cpp
+    Source/SofaLoader.cpp)
+target_compile_features(Benchmark PRIVATE cxx_std_20)
+target_compile_definitions(Benchmark PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(Benchmark PRIVATE
+    juce::juce_dsp
+    mysofa
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_lto_flags)
+hrir_use_builtin_set(Benchmark)
+set_target_properties(Benchmark PROPERTIES EXCLUDE_FROM_ALL TRUE)   # build only on request

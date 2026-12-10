@@ -21,16 +21,53 @@ namespace
 }
 
 //==============================================================================
+// ImpulseResponseBank: the IRs' spectra, computed once, shared read-only
+//==============================================================================
+
+ImpulseResponseBank::ImpulseResponseBank (std::vector<std::vector<float>> impulseResponses)
+    : irs (std::move (impulseResponses)), longest (::longestLength (irs))   // :: = the helper above, not the member
+{
+}
+
+std::shared_ptr<const ImpulseResponseBank::Spectra> ImpulseResponseBank::spectraFor (int maxBlockSize)
+{
+    // fftSize >= block + IR length - 1, so the circular FFT convolution equals normal convolution.
+    const int order = fftOrderFor (maxBlockSize + longest - 1);
+
+    const std::lock_guard<std::mutex> lock (cacheLock);         // never used on the audio thread
+    if (auto existing = cache[order].lock())                     // someone already computed them
+        return existing;
+
+    auto spectra = std::make_shared<Spectra>();
+    spectra->fftOrder = order;
+    spectra->fftSize  = 1 << order;
+    spectra->numIRs   = (int) irs.size();
+    spectra->data.assign ((size_t) spectra->numIRs * (size_t) (2 * spectra->fftSize), 0.0f);
+
+    // Zero-padded IR -> spectrum, for every IR in the bank. Done once here, not for every block.
+    juce::dsp::FFT fft (order);
+    for (int i = 0; i < spectra->numIRs; ++i)
+    {
+        auto* dest = spectra->data.data() + (size_t) i * (size_t) (2 * spectra->fftSize);
+        std::copy (irs[(size_t) i].begin(), irs[(size_t) i].end(), dest);
+        fft.performRealOnlyForwardTransform (dest, true);
+    }
+
+    cache[order] = spectra;
+    return spectra;               // from here on const: shared_ptr<Spectra> -> shared_ptr<const Spectra>
+}
+
+//==============================================================================
 // Engine: a bank of IR spectra, ready to use on the audio thread
 //==============================================================================
 
-Convolver::Engine::Engine (const std::vector<std::vector<float>>& bank, int maxBlock)
+Convolver::Engine::Engine (std::shared_ptr<const ImpulseResponseBank::Spectra> sharedSpectra, int maxBlock)
     : maxBlockSize (maxBlock),
-      numIRs ((int) bank.size()),
-      fftOrder (fftOrderFor (maxBlock + longestLength (bank) - 1)),
-      fftSize (1 << fftOrder),
+      numIRs (sharedSpectra->numIRs),
+      fftOrder (sharedSpectra->fftOrder),
+      fftSize (sharedSpectra->fftSize),
       fft (fftOrder),
-      irSpectra  ((size_t) numIRs * (size_t) (2 * fftSize), 0.0f),
+      spectra (std::move (sharedSpectra)),
       fftBuffer  ((size_t) (2 * fftSize), 0.0f),
       history    ((size_t) maxBlock, 0.0f),
       inputCopy  ((size_t) maxBlock, 0.0f),
@@ -40,14 +77,6 @@ Convolver::Engine::Engine (const std::vector<std::vector<float>>& bank, int maxB
 {
     for (auto& lane : lanes)
         lane.overlap.assign ((size_t) fftSize, 0.0f);
-
-    // Zero-padded IR -> spectrum, for every IR in the bank. Done once here, not for every block.
-    for (int i = 0; i < numIRs; ++i)
-    {
-        auto* dest = irSpectra.data() + (size_t) i * (size_t) (2 * fftSize);
-        std::copy (bank[(size_t) i].begin(), bank[(size_t) i].end(), dest);
-        fft.performRealOnlyForwardTransform (dest, true);
-    }
 }
 
 void Convolver::Engine::processBlock (const float* input, float* output, int numSamples, int index)
@@ -150,8 +179,8 @@ void Convolver::prepare (int newMaxBlockSize)
     maxBlockSize = newMaxBlockSize;
 
     // The FFT size depends on the block size, so rebuild the engine (allocating is fine here).
-    if (! impulseResponses.empty())
-        installEngine (std::make_unique<Engine> (impulseResponses, maxBlockSize));
+    if (bank != nullptr)
+        installEngine (std::make_unique<Engine> (bank->spectraFor (maxBlockSize), maxBlockSize));
 }
 
 void Convolver::setImpulseResponse (const float* ir, int length)
@@ -159,25 +188,30 @@ void Convolver::setImpulseResponse (const float* ir, int length)
     setImpulseResponses ({ std::vector<float> (ir, ir + length) });   // a bank with one IR
 }
 
-void Convolver::setImpulseResponses (std::vector<std::vector<float>> bank)
+void Convolver::setImpulseResponses (std::vector<std::vector<float>> irs)
 {
-    if (bank.empty())
+    setBank (irs.empty() ? nullptr : std::make_shared<ImpulseResponseBank> (std::move (irs)));
+}
+
+void Convolver::setBank (std::shared_ptr<ImpulseResponseBank> newBank)
+{
+    if (newBank == nullptr || newBank->size() == 0)
     {
         clearImpulseResponse();
         return;
     }
 
     const juce::ScopedLock sl (setupLock);
-    impulseResponses = std::move (bank);
-    irLength = longestLength (impulseResponses);
-    numImpulseResponses = (int) impulseResponses.size();
-    installEngine (std::make_unique<Engine> (impulseResponses, maxBlockSize));
+    bank = std::move (newBank);
+    irLength = bank->longestLength();
+    numImpulseResponses = bank->size();
+    installEngine (std::make_unique<Engine> (bank->spectraFor (maxBlockSize), maxBlockSize));
 }
 
 void Convolver::clearImpulseResponse()
 {
     const juce::ScopedLock sl (setupLock);
-    impulseResponses.clear();
+    bank.reset();
     irLength = 0;
     numImpulseResponses = 0;
     installEngine (nullptr);

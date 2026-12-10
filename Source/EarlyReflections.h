@@ -36,6 +36,9 @@ public:
     void setImpulseResponses (const std::vector<std::vector<float>>& left, const std::vector<std::vector<float>>& right,
                               const std::vector<std::vector<float>>& sphereLeft = {},
                               const std::vector<std::vector<float>>& sphereRight = {});
+    // The same with banks that are shared with the direct sound (no copies: saves memory).
+    using Bank = std::shared_ptr<ImpulseResponseBank>;
+    void setBanks (const Bank& left, const Bank& right, const Bank& sphereLeft, const Bank& sphereRight);
     void clearImpulseResponses();
 
     // Adds the reflections of 'input' (the dry mono source) to outLeft and outRight.

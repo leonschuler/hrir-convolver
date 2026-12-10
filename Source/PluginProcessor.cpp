@@ -490,12 +490,22 @@ juce::String HRIRConvolverProcessor::installSofa (SofaLoader::Result sofa)
     const int length = (int) sofa.left.front().size();
     directEnergy = 0.5f * (RoomAcoustics::averageEnergy (sofa.left) + RoomAcoustics::averageEnergy (sofa.right));
 
+    // One bank per ear and table, SHARED by the direct sound and all reflections: the spectra
+    // exist once per ear instead of once per convolver (~75 MB -> ~15 MB per instance).
+    auto bank = [] (std::vector<std::vector<float>>& irs)
+    {
+        return irs.empty() ? nullptr : std::make_shared<ImpulseResponseBank> (std::move (irs));
+    };
+    const bool withSphere = ! sofa.sphereLeft.empty();
+    const auto left = bank (sofa.left), right = bank (sofa.right);
+    const auto sphereLeft = bank (sofa.sphereLeft), sphereRight = bank (sofa.sphereRight);
+
     // Swap the tables first, then switch the index type (for one block a floor reflection
     // may use an index of the other table: Convolver clamps it, so at worst one odd block).
-    earlyReflections.setImpulseResponses (sofa.left, sofa.right, sofa.sphereLeft, sofa.sphereRight);
-    hasElevationHrirs = ! sofa.sphereLeft.empty();
-    convolverLeft.setImpulseResponses (std::move (sofa.left));
-    convolverRight.setImpulseResponses (std::move (sofa.right));
+    earlyReflections.setBanks (left, right, sphereLeft, sphereRight);
+    hasElevationHrirs = withSphere;
+    convolverLeft.setBank (left);
+    convolverRight.setBank (right);
 
     return "(" + juce::String (sofa.numMeasuredDirections) + " measured directions, " + juce::String (length)
          + " samples" + (hasElevationHrirs.load() ? ", whole sphere)" : ", ear height only)");

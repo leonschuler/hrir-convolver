@@ -120,6 +120,7 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
 | `tests/ConvolverTests.cpp` | Checks the Convolver against direct convolution |
 | `tools/download_hrirs.sh` | Downloads the HRIR datasets into `hrir-data/` |
 | `tools/make_test_irs.py` | Generates the test IRs in `test-data/irs/` |
+| `tools/Benchmark.cpp` | CPU and memory benchmark of the audio part. Build: `cmake -B build-release -DCMAKE_BUILD_TYPE=Release && cmake --build build-release --target Benchmark` |
 
 ## Roadmap
 

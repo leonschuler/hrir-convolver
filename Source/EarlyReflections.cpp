@@ -26,11 +26,21 @@ void EarlyReflections::setImpulseResponses (const std::vector<std::vector<float>
                                             const std::vector<std::vector<float>>& sphereLeft,
                                             const std::vector<std::vector<float>>& sphereRight)
 {
+    auto bank = [] (const std::vector<std::vector<float>>& irs)
+    {
+        return irs.empty() ? nullptr : std::make_shared<ImpulseResponseBank> (irs);
+    };
+    setBanks (bank (leftBank), bank (rightBank), bank (sphereLeft), bank (sphereRight));
+}
+
+void EarlyReflections::setBanks (const Bank& leftBank, const Bank& rightBank, const Bank& sphereLeft, const Bank& sphereRight)
+{
+    // All paths share the same banks: only the pointer is copied, not the spectra.
     for (size_t p = 0; p < numPaths; ++p)
     {
-        const bool vertical = p >= (size_t) firstVerticalPath && ! sphereLeft.empty();
-        left[p].setImpulseResponses (vertical ? sphereLeft : leftBank);      // takes a copy
-        right[p].setImpulseResponses (vertical ? sphereRight : rightBank);
+        const bool vertical = p >= (size_t) firstVerticalPath && sphereLeft != nullptr;
+        left[p].setBank (vertical ? sphereLeft : leftBank);
+        right[p].setBank (vertical ? sphereRight : rightBank);
     }
 }
 
