@@ -60,7 +60,22 @@ HRIRConvolverEditor::HRIRConvolverEditor (HRIRConvolverProcessor& p)
     keepLoudnessAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         audioProcessor.parameters, "keepLoudness", keepLoudnessToggle);
     setUpRoomSlider (rt60Label, "Reverb time", rt60Slider, "rt60", rt60Attachment);
-    setUpRoomSlider (reverbLevelLabel, "Reverb level", reverbLevelSlider, "reverbLevel", reverbLevelAttachment);
+    setUpRoomSlider (reverbLevelLabel, "Reverb trim", reverbLevelSlider, "reverbLevel", reverbLevelAttachment);
+
+    // Room size: three small number boxes in one row (drag up/down or type a value).
+    for (auto [slider, id, attachment] : { std::tuple { &roomWidthSlider,  "roomWidth",  &roomWidthAttachment },
+                                           std::tuple { &roomLengthSlider, "roomLength", &roomLengthAttachment },
+                                           std::tuple { &roomHeightSlider, "roomHeight", &roomHeightAttachment } })
+    {
+        slider->setSliderStyle (juce::Slider::LinearBarVertical);
+        slider->setTextValueSuffix (" m");
+        *attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+            audioProcessor.parameters, id, *slider);
+        addAndMakeVisible (slider);
+    }
+    addAndMakeVisible (roomSizeLabel);
+    criticalDistanceLabel.setColour (juce::Label::textColourId, juce::Colours::grey);
+    addAndMakeVisible (criticalDistanceLabel);
     rt60Slider.setTextValueSuffix (" s");
     reverbLevelSlider.setTextValueSuffix (" dB");
 
@@ -76,7 +91,7 @@ HRIRConvolverEditor::HRIRConvolverEditor (HRIRConvolverProcessor& p)
 
     updateSourceControls();
     updateDirectionControls();
-    setSize (560, 650);
+    setSize (560, 720);
     startTimerHz (30);
 }
 
@@ -177,6 +192,10 @@ void HRIRConvolverEditor::timerCallback()
 {
     inputMeter.setLevel (audioProcessor.getInputLevel());
     outputMeter.setLevel (audioProcessor.getOutputLevel());
+
+    criticalDistanceLabel.setText ("Critical distance " + juce::String (audioProcessor.getCriticalDistance(), 2)
+                                       + " m: here direct sound and reverb are equally loud. Trim 0 dB = physical.",
+                                   juce::dontSendNotification);
 }
 
 void HRIRConvolverEditor::paint (juce::Graphics& g)
@@ -189,7 +208,7 @@ void HRIRConvolverEditor::paint (juce::Graphics& g)
 
     g.setColour (juce::Colours::grey);
     g.setFont (juce::FontOptions (14.0f));
-    g.drawText ("HRIR direction (Task 3) + room: distance, late reverb", 20, 45, getWidth() - 40, 20,
+    g.drawText ("HRIR direction (Task 3) + room: distance, physical reverb level", 20, 45, getWidth() - 40, 20,
                 juce::Justification::centredLeft);
 
     // Section headings (positions come from resized()).
@@ -265,8 +284,16 @@ void HRIRConvolverEditor::resized()
         {
             keepLoudnessToggle.setBounds (area.removeFromTop (24).withTrimmedLeft (100));
             area.removeFromTop (4);
+
+            auto sizeRow = area.removeFromTop (28);       // room size: W x L x H in one row
+            roomSizeLabel.setBounds (sizeRow.removeFromLeft (100));
+            const int boxWidth = sizeRow.getWidth() / 3;
+            for (auto* box : { &roomWidthSlider, &roomLengthSlider, &roomHeightSlider })
+                box->setBounds (sizeRow.removeFromLeft (boxWidth).reduced (3, 0));
+            area.removeFromTop (4);
         }
     }
+    criticalDistanceLabel.setBounds (area.removeFromTop (22).withTrimmedLeft (100));
 
     area.removeFromTop (30);
     inputMeter.setBounds (area.removeFromTop (16));

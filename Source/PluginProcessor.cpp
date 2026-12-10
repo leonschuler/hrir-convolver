@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "RoomAcoustics.h"
 #include "PluginEditor.h"
 #include "AudioFileLoader.h"
 #include "SofaLoader.h"
@@ -15,6 +16,9 @@ HRIRConvolverProcessor::HRIRConvolverProcessor()
     azimuth     = parameters.getRawParameterValue ("azimuth");
     distance    = parameters.getRawParameterValue ("distance");
     keepLoudness = parameters.getRawParameterValue ("keepLoudness");
+    roomWidth   = parameters.getRawParameterValue ("roomWidth");
+    roomLength  = parameters.getRawParameterValue ("roomLength");
+    roomHeight  = parameters.getRawParameterValue ("roomHeight");
     rt60        = parameters.getRawParameterValue ("rt60");
     reverbLevel = parameters.getRawParameterValue ("reverbLevel");
 
@@ -38,6 +42,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout HRIRConvolverProcessor::crea
     //   2. A new parameter gets a version hint HIGHER than every existing one.
     // Then old parameters keep their positions and new ones are appended at the end.
     //   hint 1: rt60, reverbLevel, azimuth (in that order)   hint 2: distance, keepLoudness
+    //   hint 3: roomWidth, roomLength, roomHeight
+    // Changing a DEFAULT value is safe (saved projects store their own values).
+    // Changing a RANGE is not: automation is stored as 0..1 and would map to new values.
 
     // Whole degrees, like the HRIR set (one HRIR per degree).
     layout.add (std::make_unique<juce::AudioParameterFloat> (
@@ -55,19 +62,31 @@ juce::AudioProcessorValueTreeState::ParameterLayout HRIRConvolverProcessor::crea
     // Pure 1/r makes far sources almost inaudible (4 m = -12 dB). In a mix you want the
     // DISTANCE, not a fader move, so by default the total level is kept constant.
     layout.add (std::make_unique<juce::AudioParameterBool> (
-        juce::ParameterID { "keepLoudness", 2 }, "Keep loudness", true));
+        juce::ParameterID { "keepLoudness", 2 }, "Keep loudness", false));
+
+    // Room size in metres. Default 8 x 6 x 3 m = 144 m^3: with RT60 0.5 s the critical
+    // distance is ~1 m, so at the default distance direct sound and reverb are equally loud.
+    auto addRoomSize = [&layout] (const char* id, const char* name, float maxMetres, float defaultMetres)
+    {
+        layout.add (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { id, 3 }, name, juce::NormalisableRange<float> (2.0f, maxMetres, 0.1f),
+            defaultMetres, juce::AudioParameterFloatAttributes().withLabel ("m")));
+    };
+    addRoomSize ("roomWidth",  "Room width",  30.0f, 8.0f);     // left - right
+    addRoomSize ("roomLength", "Room length", 40.0f, 6.0f);     // front - back
+    addRoomSize ("roomHeight", "Room height", 15.0f, 3.0f);
 
     // Reverb time: a small room is ~0.3 s, a living room ~0.5 s, a concert hall ~2 s.
     // The skew gives the short times more of the slider.
     juce::NormalisableRange<float> rt60Range (0.2f, 3.0f, 0.01f);
     rt60Range.setSkewForCentre (0.8f);
     layout.add (std::make_unique<juce::AudioParameterFloat> (
-        juce::ParameterID { "rt60", 1 }, "Reverb time", rt60Range, 0.8f,
+        juce::ParameterID { "rt60", 1 }, "Reverb time", rt60Range, 0.5f,
         juce::AudioParameterFloatAttributes().withLabel ("s")));
 
     layout.add (std::make_unique<juce::AudioParameterFloat> (
-        juce::ParameterID { "reverbLevel", 1 }, "Reverb level",
-        juce::NormalisableRange<float> (-60.0f, 0.0f, 0.1f), -15.0f,
+        juce::ParameterID { "reverbLevel", 1 }, "Reverb trim",
+        juce::NormalisableRange<float> (-60.0f, 0.0f, 0.1f), 0.0f,
         juce::AudioParameterFloatAttributes().withLabel ("dB")));
 
     return layout;
@@ -203,8 +222,15 @@ void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     // it fills the whole space evenly. So the direct-to-reverb ratio falls with distance,
     // and that ratio is the strongest cue our ears use to judge how far away a sound is.
     const float level  = reverbLevel->load();
-    const float direct = 1.0f / distance->load();                                  // 1/r
-    const float room   = level <= -59.9f ? 0.0f : juce::Decibels::decibelsToGain (level);
+    const float direct = 1.0f / distance->load();                                  // 1/r, gain 1 at 1 m
+
+    // The reverb level follows from the room (Room step 2b). Energies, relative to the
+    // direct sound at 1 m:  direct = 1/r^2,  reverb = 1/r_c^2  (equal at r = r_c).
+    // sqrt(directEnergy): the direct sound passes through the HRIR, which has its own level;
+    // the reverb tail has energy 1, so it gets the HRIRs' average level to match.
+    // Then the trim: 0 dB = physical, lower = drier mix, -60 dB = off.
+    const float trim = level <= -59.9f ? 0.0f : juce::Decibels::decibelsToGain (level);
+    const float room = trim * std::sqrt (directEnergy.load()) / getCriticalDistance();
 
     // "Keep loudness": scale direct AND reverb by the same factor so the total energy
     // stays what it is at 1 m. The ratio direct/room (the distance cue) is untouched.
@@ -276,6 +302,13 @@ void HRIRConvolverProcessor::clearImpulseResponse()
     convolverRight.clearImpulseResponse();
     irFile = juce::File();
     irStatus = "No IR loaded: passthrough";
+    directEnergy = 1.0f;                             // passthrough: the source as it is
+}
+
+float HRIRConvolverProcessor::getCriticalDistance() const
+{
+    const float volume = roomWidth->load() * roomLength->load() * roomHeight->load();
+    return RoomAcoustics::criticalDistance (volume, rt60->load());
 }
 
 juce::String HRIRConvolverProcessor::loadImpulseResponse (const juce::File& file)
@@ -294,6 +327,7 @@ juce::String HRIRConvolverProcessor::loadFile (const juce::File& file)
             return sofa.error;
 
         const int length = (int) sofa.left.front().size();
+        directEnergy = 0.5f * (RoomAcoustics::averageEnergy (sofa.left) + RoomAcoustics::averageEnergy (sofa.right));
         convolverLeft.setImpulseResponses (std::move (sofa.left));
         convolverRight.setImpulseResponses (std::move (sofa.right));
         rememberFile (file);
@@ -316,6 +350,8 @@ juce::String HRIRConvolverProcessor::loadFile (const juce::File& file)
     const auto& audio = loaded.audio;
     const int length = audio.getNumSamples();
     const int rightChannel = audio.getNumChannels() > 1 ? 1 : 0;
+    directEnergy = 0.5f * (RoomAcoustics::averageEnergy ({ { audio.getReadPointer (0), audio.getReadPointer (0) + length } })
+                         + RoomAcoustics::averageEnergy ({ { audio.getReadPointer (rightChannel), audio.getReadPointer (rightChannel) + length } }));
     convolverLeft.setImpulseResponse  (audio.getReadPointer (0), length);
     convolverRight.setImpulseResponse (audio.getReadPointer (rightChannel), length);
     rememberFile (file);

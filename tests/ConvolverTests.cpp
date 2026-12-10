@@ -5,6 +5,7 @@
 #include "../Source/SofaLoader.h"
 #include "../Source/PartitionedConvolver.h"
 #include "../Source/ReverbTail.h"
+#include "../Source/RoomAcoustics.h"
 #include <cstdio>
 #include <random>
 
@@ -192,6 +193,17 @@ int main (int argc, char** argv)
         failures += ok ? 0 : 1;
         std::printf ("%s  %-55s energy L %.3f, R %.3f, correlation %+.3f\n", ok ? "PASS" : "FAIL",
                      "reverb tail: unit energy, ears decorrelated", eL, eR, correlation);
+    }
+
+    // Room step 2b: critical distance. 144 m^3 with RT60 0.5 s: A = 0.161 * 144 / 0.5 = 46.4 m^2,
+    // r_c = sqrt (46.4 / 16 pi) = 0.96 m. A concert hall (15000 m^3, 2 s) is ~4.9 m.
+    {
+        const float studio = RoomAcoustics::criticalDistance (144.0f, 0.5f);
+        const float hall   = RoomAcoustics::criticalDistance (15000.0f, 2.0f);
+        const bool ok = std::abs (studio - 0.961f) < 0.01f && std::abs (hall - 4.90f) < 0.05f;
+        if (! ok) ++failures;
+        std::printf ("%s  %-55s room %.3f m, hall %.2f m\n", ok ? "PASS" : "FAIL",
+                     "critical distance (Sabine)", studio, hall);
     }
 
     // Task 3a: the KU100 SOFA file, if it was downloaded (tools/download_hrirs.sh).

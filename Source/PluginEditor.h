@@ -53,6 +53,11 @@ private:
     juce::Label  rt60Label, reverbLevelLabel;
     juce::Slider rt60Slider, reverbLevelSlider;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> rt60Attachment, reverbLevelAttachment;
+    juce::Label  roomSizeLabel { {}, "Room W x L x H" };
+    juce::Slider roomWidthSlider, roomLengthSlider, roomHeightSlider;     // Room step 2b
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> roomWidthAttachment, roomLengthAttachment,
+                                                                          roomHeightAttachment;
+    juce::Label  criticalDistanceLabel;          // "critical distance 0.97 m", updated by the timer
     LevelMeter         inputMeter  { "IN" };
     LevelMeter         outputMeter { "OUT" };
 

@@ -120,6 +120,7 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
 6. Crossfade on HRIR exchange (3d) ✅
 7. Room, step 1: synthetic late reverb tail, decorrelated per ear (RT60 + level) ✅
 8. Room, step 2: distance (direct sound 1/r, reverb stays; optional "Keep loudness") ✅
+   - Physical reverb level: room size + RT60 → critical distance (Sabine) → reverb level; "Reverb trim" 0 dB = physical ✅
 9. Extensions: early reflections (image source), 2D drag pad, OSC head tracking
 
 ## Contributing

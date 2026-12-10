@@ -62,14 +62,16 @@ public:
     void clearImpulseResponse();
     int getImpulseResponseLength() const;
     int getNumDirections() const          { return convolverLeft.getNumImpulseResponses(); }
+    float getCriticalDistance() const;    // metres, from room size and RT60 (for the GUI)
     juce::String getImpulseResponseStatus() const { return irStatus; }   // text for the GUI label
 
     // The plugin's parameters: what Logic can automate and saves with the project.
     //   "azimuth":     source direction in degrees, 0 = front, 90 = left, 180 = back, 270 = right.
     //   "distance":    source distance in metres (direct sound gets quieter, reverb stays)
     //   "keepLoudness": distance changes only the direct-to-reverb ratio, not the total level
+    //   "roomWidth", "roomLength", "roomHeight": room size in metres (sets the reverb level)
     //   "rt60":        reverb time in seconds (how long the room rings)
-    //   "reverbLevel": reverb tail level in dB, relative to the source (-60 = off)
+    //   "reverbLevel": trim in dB on top of the physical reverb level (0 = physical, -60 = off)
     // The GUI slider is connected to it; the audio thread reads it once per block.
     juce::AudioProcessorValueTreeState parameters;
 
@@ -90,6 +92,12 @@ private:
     PartitionedConvolver reverb;
     std::atomic<float>* rt60 = nullptr;
     std::atomic<float>* reverbLevel = nullptr;
+    std::atomic<float>* roomWidth = nullptr;
+    std::atomic<float>* roomLength = nullptr;
+    std::atomic<float>* roomHeight = nullptr;
+    // Average energy of the loaded HRIRs (1 = passthrough). The reverb is calibrated
+    // against it, so the direct/reverb ratio is right whatever the dataset's level is.
+    std::atomic<float> directEnergy { 1.0f };
     juce::SmoothedValue<float> reverbGain;              // fades level changes (no zipper noise)
     juce::AudioBuffer<float> reverbScratch;             // 3 channels: dry source, tail L, tail R
     bool reverbWasOff = true;
