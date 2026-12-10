@@ -26,6 +26,7 @@ HRIRConvolverProcessor::HRIRConvolverProcessor()
     sourceX     = parameters.getRawParameterValue ("sourceX");
     sourceY     = parameters.getRawParameterValue ("sourceY");
     earlyReflectionsOn = parameters.getRawParameterValue ("earlyReflections");
+    lateReverbOn = parameters.getRawParameterValue ("lateReverb");
     rt60        = parameters.getRawParameterValue ("rt60");
     reverbLevel = parameters.getRawParameterValue ("reverbLevel");
 
@@ -50,7 +51,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HRIRConvolverProcessor::crea
     // Then old parameters keep their positions and new ones are appended at the end.
     //   hint 1: rt60, reverbLevel, azimuth (in that order)   hint 2: distance, keepLoudness
     //   hint 3: roomWidth, roomLength, roomHeight   hint 4: positionMode, sourceX, sourceY
-    //   hint 5: earlyReflections
+    //   hint 5: earlyReflections   hint 6: lateReverb
     // Changing a DEFAULT value is safe (saved projects store their own values).
     // Changing a RANGE is not: automation is stored as 0..1 and would map to new values.
 
@@ -100,6 +101,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout HRIRConvolverProcessor::crea
     // Room step 3a: the first reflections from the 4 walls. A switch, to hear the difference.
     layout.add (std::make_unique<juce::AudioParameterBool> (
         juce::ParameterID { "earlyReflections", 5 }, "Early reflections", true));
+
+    // A switch for the late tail, to hear what the early reflections do on their own
+    // (the trim keeps its setting, so switching back gives the same mix).
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "lateReverb", 6 }, "Late reverb", true));
 
     // Reverb time: a small room is ~0.3 s, a living room ~0.5 s, a concert hall ~2 s.
     // The skew gives the short times more of the slider.
@@ -268,7 +274,7 @@ void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     // sqrt(directEnergy): the direct sound passes through the HRIR, which has its own level;
     // the reverb tail has energy 1, so it gets the HRIRs' average level to match.
     // Then the trim: 0 dB = physical, lower = drier mix, -60 dB = off.
-    const float trim = level <= -59.9f ? 0.0f : juce::Decibels::decibelsToGain (level);
+    const float trim = level <= -59.9f || ! hasLateReverb() ? 0.0f : juce::Decibels::decibelsToGain (level);
     const float room = trim * std::sqrt (directEnergy.load()) / getCriticalDistance();
 
     // "Keep loudness": scale direct AND reverb by the same factor so the total energy

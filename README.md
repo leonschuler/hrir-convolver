@@ -137,7 +137,8 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
 10. Room, step 3a: early reflections from the 4 walls (image sources), each with its own direction, delay and level ✅
 11. Room, step 3b: floor and ceiling reflections, from below / above with the whole-sphere set (`HRIR_L2702.sofa`) ✅
 12. Built-in HRIR set (KU100, whole sphere) as the default; loading a file stays an option ✅
-13. Room, step 3c: second-order reflections
+13. "Late reverb" switch: hear the direct sound + early reflections on their own ✅
+14. Room, step 3c: second-order reflections
 9. Extensions: early reflections (image source), 2D drag pad, OSC head tracking
 
 ## Contributing

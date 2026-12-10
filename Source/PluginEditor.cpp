@@ -111,13 +111,15 @@ HRIRConvolverEditor::HRIRConvolverEditor (HRIRConvolverProcessor& p)
 
     earlyReflectionsAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         audioProcessor.parameters, "earlyReflections", earlyReflectionsToggle);
+    lateReverbAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+        audioProcessor.parameters, "lateReverb", lateReverbToggle);
     keepLoudnessAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         audioProcessor.parameters, "keepLoudness", keepLoudnessToggle);
 
     for (auto* c : std::initializer_list<juce::Component*> {
              &fileButton, &testButton, &menuButton, &roomTab, &sourceTab, &roomView,
              &studioPreset, &livingRoomPreset, &hallPreset,
-             &widthKnob, &lengthKnob, &heightKnob, &reverbTimeKnob, &reverbTrimKnob, &earlyReflectionsToggle,
+             &widthKnob, &lengthKnob, &heightKnob, &reverbTimeKnob, &reverbTrimKnob, &earlyReflectionsToggle, &lateReverbToggle,
              &angleTab, &xyTab, &directionDial, &distanceKnob, &xyPad, &xKnob, &yKnob,
              &keepLoudnessToggle, &inputMeter, &outputMeter })
         addAndMakeVisible (c);
@@ -180,7 +182,7 @@ void HRIRConvolverEditor::updateVisibility()
 
     for (auto* c : std::initializer_list<juce::Component*> { &studioPreset, &livingRoomPreset, &hallPreset, &widthKnob,
                                                               &lengthKnob, &heightKnob, &reverbTimeKnob, &reverbTrimKnob,
-                                                              &earlyReflectionsToggle })
+                                                              &earlyReflectionsToggle, &lateReverbToggle })
         c->setVisible (! sourceView);
 
     angleTab.setVisible (sourceView);
@@ -294,7 +296,7 @@ void HRIRConvolverEditor::paint (juce::Graphics& g)
     };
     pair ("Direction", degrees);
     pair ("Distance", juce::String (position.distance, 2) + " m");
-    pair ("Direct vs reverb", trim <= -59.9f ? juce::String ("no reverb")
+    pair ("Direct vs reverb", trim <= -59.9f || ! audioProcessor.hasLateReverb() ? juce::String ("no reverb")
                                              : (directToReverb > 0 ? "+" : "") + juce::String (directToReverb, 1) + " dB");
 
     // ---- Right panel texts -------------------------------------------------------------
@@ -357,6 +359,7 @@ void HRIRConvolverEditor::resized()
     reverbTimeKnob.setBounds (620, 252, 80, 94);
     reverbTrimKnob.setBounds (700, 252, 80, 94);
     earlyReflectionsToggle.setBounds (620, 362, 240, 36);
+    lateReverbToggle.setBounds (620, 400, 240, 36);
 
     // Right panel: Source controls.
     modeTabsArea = { 620, 72, 240, 32 };
