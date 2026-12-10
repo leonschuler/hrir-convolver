@@ -247,14 +247,14 @@ int main (int argc, char** argv)
     // Back wall (y = -3): image at (1, -8), path hits the wall at x = 1/8 * 3 = 0.375.
     // Wall gain: A = 46.4 m^2, S = 180 m^2, alpha = 0.258, sqrt(1 - alpha) = 0.862.
     {
-        const auto images = RoomAcoustics::firstOrderImages (1.0f, 2.0f, 8.0f, 6.0f, 3.0f, 1.6f);
+        const auto images = RoomAcoustics::imageSources (1.0f, 2.0f, 8.0f, 6.0f, 3.0f, 1.6f);
         const auto& right = images[0];
         const auto& front = images[2];
         const auto& back  = images[3];
         const float wall = RoomAcoustics::wallReflectionGain (8.0f, 6.0f, 3.0f, 0.5f);
         const bool ok = std::abs (front.distance - 4.123f) < 0.01f && std::abs (front.azimuth - 345.96f) < 0.1f
                      && std::abs (right.distance - 7.280f) < 0.01f && std::abs (right.azimuth - 285.95f) < 0.1f
-                     && std::abs (back.wallX - 0.375f) < 0.001f && std::abs (back.wallY + 3.0f) < 0.001f
+                     && std::abs (back.hits[0].x - 0.375f) < 0.001f && std::abs (back.hits[0].y + 3.0f) < 0.001f
                      && std::abs (wall - 0.862f) < 0.002f;
         if (! ok) ++failures;
         std::printf ("%s  %-55s front %.2f m %.1f deg, right %.2f m %.1f deg, wall %.3f\n", ok ? "PASS" : "FAIL",
@@ -267,17 +267,40 @@ int main (int argc, char** argv)
     // so the path is sqrt(5 + 3.2^2) = 3.90 m long and comes from atan(3.2 / 2.24) = 55 deg below.
     // Ceiling image at z = 4.4: 2.8 m above, path sqrt(5 + 2.8^2) = 3.58 m, 51.4 deg above. Both hit halfway.
     {
-        const auto images = RoomAcoustics::firstOrderImages (1.0f, 2.0f, 8.0f, 6.0f, 3.0f, 1.6f);
+        const auto images = RoomAcoustics::imageSources (1.0f, 2.0f, 8.0f, 6.0f, 3.0f, 1.6f);
         const auto& floor   = images[4];
         const auto& ceiling = images[5];
         const bool ok = std::abs (floor.distance - 3.904f) < 0.01f && std::abs (floor.elevation + 55.06f) < 0.1f
                      && std::abs (ceiling.distance - 3.583f) < 0.01f && std::abs (ceiling.elevation - 51.38f) < 0.1f
-                     && std::abs (floor.wallZ) < 1e-5f && std::abs (ceiling.wallZ - 3.0f) < 1e-5f
-                     && std::abs (floor.wallX - 0.5f) < 1e-5f && std::abs (floor.azimuth - 333.43f) < 0.1f;   // same as the source
+                     && std::abs (floor.hits[0].z) < 1e-5f && std::abs (ceiling.hits[0].z - 3.0f) < 1e-5f
+                     && std::abs (floor.hits[0].x - 0.5f) < 1e-5f && std::abs (floor.azimuth - 333.43f) < 0.1f;   // same as the source
         if (! ok) ++failures;
         std::printf ("%s  %-55s floor %.2f m %+.1f deg, ceiling %.2f m %+.1f deg\n", ok ? "PASS" : "FAIL",
                      "image sources: floor and ceiling", floor.distance, floor.elevation,
                      ceiling.distance, ceiling.elevation);
+    }
+
+    // Room step 3c: second order, same room and source.
+    // Front wall, then right wall (corner): image at (8-1, 6-2) = (7, 4), path sqrt(65) = 8.06 m.
+    //   The path hits the front wall at (2.75, 3) first, then the right wall at (4, 2.29).
+    // Twice across (left, then right wall): image at (2*8 + 1, 2) = (17, 2), path 17.12 m,
+    //   first hit on the LEFT wall (x = -4) at y = 2 * 12/17 = 1.41.
+    // Ceiling + floor: image at z = 2*3 + 1.6 = 7.6, 6 m above the ears: sqrt(5 + 36) = 6.40 m, 69.6 deg up.
+    {
+        const auto images = RoomAcoustics::imageSources (1.0f, 2.0f, 8.0f, 6.0f, 3.0f, 1.6f);
+        const auto& corner = images[10];      // mirror counts (1, 1, 0)
+        const auto& across = images[6];       // (2, 0, 0)
+        const auto& upDown = images[14];      // (0, 0, 2)
+        const auto near = [] (float a, float b) { return std::abs (a - b) < 0.01f; };
+        const bool ok = corner.order == 2 && across.order == 2 && upDown.order == 2 && images[5].order == 1
+                     && near (corner.distance, 8.062f) && near (corner.hits[0].x, 2.75f) && near (corner.hits[0].y, 3.0f)
+                     && near (corner.hits[1].x, 4.0f) && near (corner.hits[1].y, 2.286f)
+                     && near (across.distance, 17.117f) && near (across.hits[0].x, -4.0f) && near (across.hits[0].y, 1.412f)
+                     && near (upDown.distance, 6.403f) && std::abs (upDown.elevation - 69.56f) < 0.1f
+                     && ! RoomAcoustics::isVertical (13) && RoomAcoustics::isVertical (14);
+        if (! ok) ++failures;
+        std::printf ("%s  %-55s corner %.2f m, across %.2f m, up %.2f m %+.1f deg\n", ok ? "PASS" : "FAIL",
+                     "image sources: second order", corner.distance, across.distance, upDown.distance, upDown.elevation);
     }
 
     // Room step 3a: the early reflection engine without HRIRs (passthrough). An impulse in

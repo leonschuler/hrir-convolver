@@ -38,7 +38,7 @@ void EarlyReflections::setBanks (const Bank& leftBank, const Bank& rightBank, co
     // All paths share the same banks: only the pointer is copied, not the spectra.
     for (size_t p = 0; p < numPaths; ++p)
     {
-        const bool vertical = p >= (size_t) firstVerticalPath && sphereLeft != nullptr;
+        const bool vertical = RoomAcoustics::isVertical ((int) p) && sphereLeft != nullptr;
         left[p].setBank (vertical ? sphereLeft : leftBank);
         right[p].setBank (vertical ? sphereRight : rightBank);
     }

@@ -27,6 +27,7 @@ HRIRConvolverProcessor::HRIRConvolverProcessor()
     sourceY     = parameters.getRawParameterValue ("sourceY");
     earlyReflectionsOn = parameters.getRawParameterValue ("earlyReflections");
     lateReverbOn = parameters.getRawParameterValue ("lateReverb");
+    secondOrderOn = parameters.getRawParameterValue ("secondOrder");
     rt60        = parameters.getRawParameterValue ("rt60");
     reverbLevel = parameters.getRawParameterValue ("reverbLevel");
 
@@ -51,7 +52,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HRIRConvolverProcessor::crea
     // Then old parameters keep their positions and new ones are appended at the end.
     //   hint 1: rt60, reverbLevel, azimuth (in that order)   hint 2: distance, keepLoudness
     //   hint 3: roomWidth, roomLength, roomHeight   hint 4: positionMode, sourceX, sourceY
-    //   hint 5: earlyReflections   hint 6: lateReverb
+    //   hint 5: earlyReflections   hint 6: lateReverb   hint 7: secondOrder
     // Changing a DEFAULT value is safe (saved projects store their own values).
     // Changing a RANGE is not: automation is stored as 0..1 and would map to new values.
 
@@ -106,6 +107,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout HRIRConvolverProcessor::crea
     // (the trim keeps its setting, so switching back gives the same mix).
     layout.add (std::make_unique<juce::AudioParameterBool> (
         juce::ParameterID { "lateReverb", 6 }, "Late reverb", true));
+
+    // Room step 3c: the 18 reflections via two walls. Off by default: 3x the reflection CPU.
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "secondOrder", 7 }, "2nd-order reflections", false));
 
     // Reverb time: a small room is ~0.3 s, a living room ~0.5 s, a concert hall ~2 s.
     // The skew gives the short times more of the slider.
@@ -287,21 +292,25 @@ void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     // and the gain wall * 1/path (the same 1/r law as the direct sound).
     // ROOM, step 3b: + floor and ceiling. They come from below / above, so with a whole-sphere
     // HRIR set (L2702) they use its table with elevations; otherwise the ear-height HRIR.
+    // ROOM, step 3c: + 18 second-order images (via two walls): gain wall^2 * 1/path.
     const auto roomSize = getRoomSize();
     const float wall = hasEarlyReflections()
                          ? RoomAcoustics::wallReflectionGain (roomSize.width, roomSize.length, roomSize.height, rt60->load())
                          : 0.0f;
-    const auto images = RoomAcoustics::firstOrderImages (position.x, position.y, roomSize.width, roomSize.length,
-                                                         roomSize.height, RoomAcoustics::earHeight (roomSize.height));
+    const auto images = RoomAcoustics::imageSources (position.x, position.y, roomSize.width, roomSize.length,
+                                                     roomSize.height, RoomAcoustics::earHeight (roomSize.height));
+    const int maxOrder = hasSecondOrder() ? 2 : 1;
     const bool withElevation = hasElevationHrirs.load();
     const float samplesPerMetre = (float) (currentSampleRate.load() / 343.0);   // speed of sound 343 m/s
     std::array<EarlyReflections::Path, EarlyReflections::numPaths> paths {};
     float reflectionEnergy = 0.0f;
     for (size_t p = 0; p < paths.size(); ++p)
     {
-        const float gain = wall / images[p].distance;
+        const auto& image = images[p];
+        const float gain = image.order > maxOrder ? 0.0f
+                                                  : (image.order == 2 ? wall * wall : wall) / image.distance;
         reflectionEnergy += gain * gain;
-        const bool vertical = p >= (size_t) EarlyReflections::firstVerticalPath;
+        const bool vertical = RoomAcoustics::isVertical ((int) p);
         const int hrirIndex = vertical && withElevation ? SofaLoader::sphereIndex (images[p].azimuth, images[p].elevation)
                                                         : juce::roundToInt (images[p].azimuth) % 360;
         paths[p] = { hrirIndex, (images[p].distance - position.distance) * samplesPerMetre, gain };

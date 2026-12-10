@@ -1,10 +1,11 @@
 #pragma once
 
 #include "Convolver.h"
+#include "RoomAcoustics.h"
 #include <array>
 
 // Room, step 3a/3b: the first reflections from the 4 walls, the floor and the ceiling
-// (image source method).
+// (image source method). Step 3c: + the 18 second-order reflections (via two walls).
 //
 // Each reflection is the source heard again, a little later, a little quieter and from
 // another direction (the wall's). So each one gets:
@@ -19,20 +20,21 @@
 class EarlyReflections
 {
 public:
-    static constexpr int numPaths = 6;       // right, left, front, back wall, floor, ceiling
-    static constexpr int firstVerticalPath = 4;
+    // One path per image source (see RoomAcoustics::imageSources for the order).
+    // A path with gain 0 costs nothing: that's how the 2nd order is switched off.
+    static constexpr int numPaths = RoomAcoustics::numImages;
 
     struct Path
     {
-        int direction;          // HRIR index: degrees 0..359 (walls), sphere index (floor, ceiling)
+        int direction;          // HRIR index: degrees 0..359, or sphere index (paths via floor/ceiling)
         float delaySamples;     // relative to the direct sound
         float gain;             // linear, 0 = off
     };
 
-    void prepare (double sampleRate, int maxBlockSize, float maxDelaySeconds = 0.3f);
+    void prepare (double sampleRate, int maxBlockSize, float maxDelaySeconds = 0.4f);   // 2nd order in a 40 m hall: up to ~0.3 s
 
-    // Same HRIRs as the direct sound (copied into each path's convolvers). Floor and ceiling
-    // get the whole-sphere table if there is one (else the same as the walls: ear height).
+    // Same HRIRs as the direct sound. Paths via the floor or ceiling get the whole-sphere
+    // table if there is one (else the same as the walls: ear height).
     void setImpulseResponses (const std::vector<std::vector<float>>& left, const std::vector<std::vector<float>>& right,
                               const std::vector<std::vector<float>>& sphereLeft = {},
                               const std::vector<std::vector<float>>& sphereRight = {});

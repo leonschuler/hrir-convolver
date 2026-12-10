@@ -206,27 +206,42 @@ void RoomView::paint (juce::Graphics& g)
         strokeDashed (g, drop, 2.0f, 3.0f);
     }
 
-    // Early reflections: source -> point on the wall -> listener, one path per wall.
+    // Early reflections: source -> point(s) on the wall(s) -> listener, one path per image.
+    // Paths via floor or ceiling only in 3D (from above they'd lie on other lines);
+    // 2nd order (two walls) fainter, they are quieter too.
     if (processor.hasEarlyReflections())
     {
-        juce::Path reflections;
-        juce::Path vertical;     // floor + ceiling: only in 3D (from above they'd lie on the direct line)
-        const auto images = RoomAcoustics::firstOrderImages (source.x, source.y, room.width, room.length, H, ear);
-        for (size_t i = 0; i < images.size(); ++i)
+        const int maxOrder = processor.hasSecondOrder() ? 2 : 1;
+        juce::Path paths[2][2];     // [order - 1][vertical]
+        const auto images = RoomAcoustics::imageSources (source.x, source.y, room.width, room.length, H, ear);
+        for (int i = 0; i < RoomAcoustics::numImages; ++i)
         {
-            const bool isVertical = i >= (size_t) EarlyReflections::firstVerticalPath;
-            const auto onWall = P (images[i].wallX, images[i].wallZ, images[i].wallY).point;
-            auto& path = isVertical ? vertical : reflections;
+            const auto& image = images[(size_t) i];
+            if (image.order > maxOrder)
+                continue;
+            const bool isVertical = RoomAcoustics::isVertical (i);
+            auto& path = paths[image.order - 1][isVertical ? 1 : 0];
             path.startNewSubPath (src.point);
-            path.lineTo (onWall);
+            for (int h = 0; h < image.order; ++h)
+            {
+                const auto& hit = image.hits[(size_t) h];
+                const auto onWall = P (hit.x, hit.z, hit.y).point;
+                path.lineTo (onWall);
+                const float dotAlpha = (image.order == 1 ? 0.5f : 0.3f) * (isVertical ? 1.0f - t : 1.0f);
+                g.setColour (Theme::accent.withAlpha (dotAlpha));
+                g.fillEllipse (juce::Rectangle<float> (image.order == 1 ? 5.0f : 4.0f, image.order == 1 ? 5.0f : 4.0f)
+                                   .withCentre (onWall));
+            }
             path.lineTo (listener.point);
-            g.setColour (Theme::accent.withAlpha (isVertical ? 0.5f * (1.0f - t) : 0.5f));
-            g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre (onWall));
         }
-        g.setColour (Theme::accent.withAlpha (0.22f));
-        g.strokePath (reflections, juce::PathStrokeType (1.0f));
-        g.setColour (Theme::accent.withAlpha (0.22f * (1.0f - t)));
-        g.strokePath (vertical, juce::PathStrokeType (1.0f));
+        for (int order = 0; order < 2; ++order)
+        {
+            const float alpha = order == 0 ? 0.22f : 0.1f;
+            g.setColour (Theme::accent.withAlpha (alpha));
+            g.strokePath (paths[order][0], juce::PathStrokeType (1.0f));
+            g.setColour (Theme::accent.withAlpha (alpha * (1.0f - t)));
+            g.strokePath (paths[order][1], juce::PathStrokeType (1.0f));
+        }
     }
 
     g.setColour (Theme::text.withAlpha (0.3f));

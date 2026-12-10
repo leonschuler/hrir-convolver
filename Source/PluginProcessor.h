@@ -88,6 +88,7 @@ public:
     bool isXYMode() const                 { return positionMode->load() > 0.5f; }
     bool hasEarlyReflections() const      { return earlyReflectionsOn->load() > 0.5f; }
     bool hasLateReverb() const            { return lateReverbOn->load() > 0.5f; }
+    bool hasSecondOrder() const           { return secondOrderOn->load() > 0.5f; }
     juce::String getImpulseResponseStatus() const { return irStatus; }   // text for the GUI label
 
     // The plugin's parameters: what Logic can automate and saves with the project.
@@ -129,6 +130,7 @@ private:
     EarlyReflections earlyReflections;
     std::atomic<float>* earlyReflectionsOn = nullptr;   // bool parameter: 0 or 1
     std::atomic<float>* lateReverbOn = nullptr;          // bool parameter: the late tail on/off
+    std::atomic<float>* secondOrderOn = nullptr;         // bool parameter: 2nd-order reflections
     std::atomic<bool> hasElevationHrirs { false };       // true: floor/ceiling use the sphere table (3b)
     // Average energy of the loaded HRIRs (1 = passthrough). The reverb is calibrated
     // against it, so the direct/reverb ratio is right whatever the dataset's level is.

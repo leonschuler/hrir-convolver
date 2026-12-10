@@ -113,14 +113,16 @@ HRIRConvolverEditor::HRIRConvolverEditor (HRIRConvolverProcessor& p)
         audioProcessor.parameters, "earlyReflections", earlyReflectionsToggle);
     lateReverbAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         audioProcessor.parameters, "lateReverb", lateReverbToggle);
+    secondOrderAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+        audioProcessor.parameters, "secondOrder", secondOrderToggle);
     keepLoudnessAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         audioProcessor.parameters, "keepLoudness", keepLoudnessToggle);
 
     for (auto* c : std::initializer_list<juce::Component*> {
              &fileButton, &testButton, &menuButton, &roomTab, &sourceTab, &roomView,
              &studioPreset, &livingRoomPreset, &hallPreset,
-             &widthKnob, &lengthKnob, &heightKnob, &reverbTimeKnob, &reverbTrimKnob, &earlyReflectionsToggle, &lateReverbToggle,
-             &angleTab, &xyTab, &directionDial, &distanceKnob, &xyPad, &xKnob, &yKnob,
+             &widthKnob, &lengthKnob, &heightKnob, &reverbTimeKnob, &reverbTrimKnob, &earlyReflectionsToggle, &secondOrderToggle,
+             &lateReverbToggle, &angleTab, &xyTab, &directionDial, &distanceKnob, &xyPad, &xKnob, &yKnob,
              &keepLoudnessToggle, &inputMeter, &outputMeter })
         addAndMakeVisible (c);
 
@@ -182,7 +184,7 @@ void HRIRConvolverEditor::updateVisibility()
 
     for (auto* c : std::initializer_list<juce::Component*> { &studioPreset, &livingRoomPreset, &hallPreset, &widthKnob,
                                                               &lengthKnob, &heightKnob, &reverbTimeKnob, &reverbTrimKnob,
-                                                              &earlyReflectionsToggle, &lateReverbToggle })
+                                                              &earlyReflectionsToggle, &secondOrderToggle, &lateReverbToggle })
         c->setVisible (! sourceView);
 
     angleTab.setVisible (sourceView);
@@ -358,8 +360,9 @@ void HRIRConvolverEditor::resized()
     heightKnob.setBounds     (780, 144, 80, 94);
     reverbTimeKnob.setBounds (620, 252, 80, 94);
     reverbTrimKnob.setBounds (700, 252, 80, 94);
-    earlyReflectionsToggle.setBounds (620, 362, 240, 36);
-    lateReverbToggle.setBounds (620, 400, 240, 36);
+    earlyReflectionsToggle.setBounds (620, 356, 240, 32);
+    secondOrderToggle.setBounds (644, 388, 216, 32);     // indented: belongs to the early reflections
+    lateReverbToggle.setBounds (620, 424, 240, 32);
 
     // Right panel: Source controls.
     modeTabsArea = { 620, 72, 240, 32 };

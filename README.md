@@ -111,7 +111,7 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
 | `Source/AudioFileLoader.*` | Reads WAV/AIFF/FLAC and resamples to the device rate |
 | `Source/Convolver.*` | FFT convolution with Overlap-Add (Task 2); holds a bank of IRs, one per direction (Task 3) |
 | `Source/PartitionedConvolver.*` | Uniformly partitioned convolution for long IRs (Task 2d) |
-| `Source/EarlyReflections.*` | The wall reflections: a delay line and one HRIR pair per reflection |
+| `Source/EarlyReflections.*` | The wall reflections (1st and 2nd order): a delay line and one HRIR pair per reflection |
 | `Source/RoomAcoustics.h` | Room physics: critical distance, image sources, wall reflection |
 | `Source/ReverbTail.*` | Generates the synthetic late reverb, one decorrelated tail per ear |
 | `Source/SofaLoader.*` | Reads SOFA HRIR datasets into 360 HRIR pairs, one per degree (Task 3a) |
@@ -139,7 +139,7 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
 11. Room, step 3b: floor and ceiling reflections, from below / above with the whole-sphere set (`HRIR_L2702.sofa`) ✅
 12. Built-in HRIR set (KU100, whole sphere) as the default; loading a file stays an option ✅
 13. "Late reverb" switch: hear the direct sound + early reflections on their own ✅
-14. Room, step 3c: second-order reflections
+14. Room, step 3c: second-order reflections (18 more, via two walls), optional because of the CPU ✅
 9. Extensions: early reflections (image source), 2D drag pad, OSC head tracking
 
 ## Contributing

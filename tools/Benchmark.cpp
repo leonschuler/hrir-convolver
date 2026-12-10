@@ -44,7 +44,7 @@ int main()
             processOneBlock (b);
             busy += std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count();
         }
-        std::printf ("%-45s %6.2f %% of one core\n", name, 100.0 * busy / seconds);
+        std::printf ("%-52s %6.2f %% of one core\n", name, 100.0 * busy / seconds);
         return busy;
     };
 
@@ -63,10 +63,17 @@ int main()
     early.prepare (sampleRate, block);
     early.setImpulseResponses (set.left, set.right, set.sphereLeft, set.sphereRight);
     std::array<EarlyReflections::Path, EarlyReflections::numPaths> paths {};
-    total += run ("early reflections (6 paths, 12 convolvers)", [&] (int b)
+    const double firstOrder = run ("early reflections, 1st order (6 paths, 12 convolvers)", [&] (int b)
     {
         for (size_t p = 0; p < paths.size(); ++p)
-            paths[p] = { (b + (int) p * 40) % 360, 200.0f + 150.0f * (float) p, 0.3f };
+            paths[p] = { (b + (int) p * 40) % 360, 200.0f + 150.0f * (float) p, p < 6 ? 0.3f : 0.0f };
+        early.process (input.data(), outL.data(), outR.data(), block, paths);
+    });
+    total += firstOrder;
+    const double secondOrder = run ("early reflections, + 2nd order (24 paths)", [&] (int b)
+    {
+        for (size_t p = 0; p < paths.size(); ++p)
+            paths[p] = { (b + (int) p * 13) % 360, 200.0f + 50.0f * (float) p, 0.3f };
         early.process (input.data(), outL.data(), outR.data(), block, paths);
     });
 
@@ -81,6 +88,7 @@ int main()
         if (rt60 > 1.0f) total += t;
     }
 
-    std::printf ("\n%-45s %6.2f %% of one core\n", "total (direct + reflections + 2 s reverb)", 100.0 * total / seconds);
+    std::printf ("\n%-52s %6.2f %% of one core\n", "total (direct + 1st order + 2 s reverb)", 100.0 * total / seconds);
+    std::printf ("%-52s %6.2f %% of one core\n", "total with 2nd order", 100.0 * (total - firstOrder + secondOrder) / seconds);
     return 0;
 }

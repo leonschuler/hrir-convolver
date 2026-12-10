@@ -76,7 +76,9 @@ private:
     juce::TextButton studioPreset { "Studio" }, livingRoomPreset { "Living room" }, hallPreset { "Hall" };
     Knob widthKnob, lengthKnob, heightKnob, reverbTimeKnob, reverbTrimKnob;
     juce::ToggleButton earlyReflectionsToggle { "Early reflections" }, lateReverbToggle { "Late reverb" };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> earlyReflectionsAttachment, lateReverbAttachment;
+    juce::ToggleButton secondOrderToggle { "+ 2nd order (more CPU)" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> earlyReflectionsAttachment, lateReverbAttachment,
+                                                                          secondOrderAttachment;
 
     // Right: Source panel
     juce::TextButton angleTab { "Angle" }, xyTab { "X / Y" };
