@@ -5,6 +5,7 @@
 #include "LevelMeter.h"
 #include "RoomView.h"
 #include "SourceControls.h"
+#include "HeadTrackingLab.h"
 
 // One knob: a rotary slider attached to a parameter, with its value and name below.
 // Drag up/down to turn it, double-click to go back to the default.
@@ -97,6 +98,8 @@ private:
     juce::Rectangle<int> statusArea, viewTabsArea, viewHintArea, readoutArea, modeTabsArea, modeHintArea, directionTextArea;
 
     std::unique_ptr<juce::FileChooser> fileChooser;
+    std::unique_ptr<HeadTrackingLab> lab;     // head-tracking experiment overlay (Standalone only)
+    void openHeadTrackingLab();
     juce::File lastIrFolder, lastSoundFolder;   // file dialogs reopen where you last picked a file
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HRIRConvolverEditor)

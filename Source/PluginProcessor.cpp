@@ -256,7 +256,16 @@ void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     // convolver holds 360 HRIRs, one per degree; read the direction ONCE so both ears
     // use the same one. (A single IR file ignores the index.)
     const auto position = getSourcePosition();          // from Angle or X / Y, kept inside the room
-    const int direction = juce::roundToInt (position.azimuth) % 360;
+
+    // Head-tracking experiment: the room stands still and the head turns, so every direction
+    // is seen relative to the head. Head turned 30 deg left = the source is 30 deg further right.
+    const float headYaw = headTrackingOn.load() ? headTracker.getYawDegrees() : 0.0f;
+    const auto relativeToHead = [headYaw] (float azimuthDegrees)
+    {
+        const float a = std::fmod (azimuthDegrees - headYaw, 360.0f);
+        return a < 0.0f ? a + 360.0f : a;
+    };
+    const int direction = juce::roundToInt (relativeToHead (position.azimuth)) % 360;
 
     // ROOM, step 1: keep a copy of the dry source for the reverb tail (the HRIR
     // convolution below overwrites channel 0). The scratch buffer was sized in prepareToPlay.
@@ -311,8 +320,9 @@ void HRIRConvolverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                                                   : (image.order == 2 ? wall * wall : wall) / image.distance;
         reflectionEnergy += gain * gain;
         const bool vertical = RoomAcoustics::isVertical ((int) p);
-        const int hrirIndex = vertical && withElevation ? SofaLoader::sphereIndex (images[p].azimuth, images[p].elevation)
-                                                        : juce::roundToInt (images[p].azimuth) % 360;
+        const float imageAzimuth = relativeToHead (image.azimuth);
+        const int hrirIndex = vertical && withElevation ? SofaLoader::sphereIndex (imageAzimuth, image.elevation)
+                                                        : juce::roundToInt (imageAzimuth) % 360;
         paths[p] = { hrirIndex, (images[p].distance - position.distance) * samplesPerMetre, gain };
     }
 
@@ -404,10 +414,12 @@ HRIRConvolverProcessor::SourcePosition HRIRConvolverProcessor::getSourcePosition
 {
     // 1. Where the parameters put the source, as x (right) and y (front) in metres.
     //    Angle mode: azimuth 0 = front, 90 = left, so x = -d sin(az), y = d cos(az).
+    //    The head-tracking experiment's blind test may set the direction itself.
     float x = sourceX->load(), y = sourceY->load();
-    if (! isXYMode())
+    const float experiment = experimentDirection.load();
+    if (! isXYMode() || experiment >= 0.0f)
     {
-        const float az = juce::degreesToRadians (azimuth->load());
+        const float az = juce::degreesToRadians (experiment >= 0.0f ? experiment : azimuth->load());
         x = -distance->load() * std::sin (az);
         y =  distance->load() * std::cos (az);
     }

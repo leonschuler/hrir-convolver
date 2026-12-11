@@ -115,6 +115,8 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
 | `Source/RoomAcoustics.h` | Room physics: critical distance, image sources, wall reflection |
 | `Source/ReverbTail.*` | Generates the synthetic late reverb, one decorrelated tail per ear |
 | `Source/SofaLoader.*` | Reads SOFA HRIR datasets into 360 HRIR pairs, one per degree (Task 3a) |
+| `Source/HeadTracker.*` | Head-tracking experiment: reads the head rotation from AirPods (Core Motion, macOS 14+; a stub elsewhere) |
+| `Source/HeadTrackingLab.*` | Head-tracking experiment overlay with a blind front/back test (Standalone only: "..." menu) |
 | `cmake/builtin_hrir.cmake` | Builds the KU100 HRIR set into the plugin (downloads it if missing) |
 | `cmake/mysofa.cmake` | Builds [libmysofa](https://github.com/hoene/libmysofa) (`libs/libmysofa`) and zlib if needed |
 | `tests/ConvolverTests.cpp` | Checks the Convolver against direct convolution |
@@ -140,7 +142,8 @@ This puts two SOFA files into `hrir-data/`, both from the Neumann KU100 dummy-he
 12. Built-in HRIR set (KU100, whole sphere) as the default; loading a file stays an option ✅
 13. "Late reverb" switch: hear the direct sound + early reflections on their own ✅
 14. Room, step 3c: second-order reflections (18 more, via two walls), optional because of the CPU ✅
-9. Extensions: early reflections (image source), 2D drag pad, OSC head tracking
+15. Head-tracking experiment (Standalone only, AirPods): does turning the head resolve front/back confusion?
+    A blind test compares the error rate with tracking off and on ✅
 
 ## Contributing
 

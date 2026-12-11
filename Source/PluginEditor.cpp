@@ -333,6 +333,9 @@ void HRIRConvolverEditor::paint (juce::Graphics& g)
 
 void HRIRConvolverEditor::resized()
 {
+    if (lab != nullptr)
+        lab->setBounds (getLocalBounds());
+
     // Header (56 px): name, status, then the buttons from the right.
     auto header = getLocalBounds().removeFromTop (56).reduced (20, 12);
     menuButton.setBounds (header.removeFromRight (36));
@@ -410,6 +413,9 @@ void HRIRConvolverEditor::showMenu()
     juce::PopupMenu menu;
     menu.addItem (1, "Test signal: play a sound file...");
     menu.addItem (2, "Test signal: noise bursts");
+    // The experiment only exists in the Standalone app: in Logic this item is not there.
+    if (audioProcessor.wrapperType == juce::AudioProcessor::wrapperType_Standalone)
+        menu.addItem (4, "Head-tracking experiment (AirPods)...");
     menu.addSeparator();
     // The CC-BY licence of the built-in HRIRs asks for this credit.
     menu.addItem (3, juce::String::fromUTF8 ("HRIRs: Neumann KU100, TH K\u00f6ln (B. Bernsch\u00fctz), CC-BY 3.0"), false);
@@ -421,10 +427,27 @@ void HRIRConvolverEditor::showMenu()
         {
             case 1: chooseTestFile(); break;
             case 2: testSource.useNoiseBursts(); testSource.setEnabled (true); status = "Playing: noise bursts"; break;
+            case 4: openHeadTrackingLab(); break;
             default: break;      // menu closed
         }
         repaint();
     });
+}
+
+void HRIRConvolverEditor::openHeadTrackingLab()
+{
+    lab = std::make_unique<HeadTrackingLab> (audioProcessor);
+    // Close: remove the overlay a moment later, not inside its own button click.
+    lab->onClose = [this]
+    {
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<HRIRConvolverEditor> (this)]
+        {
+            if (safe != nullptr)
+                safe->lab.reset();
+        });
+    };
+    addAndMakeVisible (*lab);
+    lab->setBounds (getLocalBounds());
 }
 
 juce::File HRIRConvolverEditor::startFolderFor (const juce::String& projectSubfolder) const

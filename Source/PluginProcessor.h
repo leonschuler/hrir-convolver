@@ -6,6 +6,7 @@
 #include "PartitionedConvolver.h"
 #include "EarlyReflections.h"
 #include "SofaLoader.h"
+#include "HeadTracker.h"
 #include <atomic>
 
 // The "audio side" of the plugin.
@@ -91,6 +92,14 @@ public:
     bool hasSecondOrder() const           { return secondOrderOn->load() > 0.5f; }
     juce::String getImpulseResponseStatus() const { return irStatus; }   // text for the GUI label
 
+    // ===== Head-tracking experiment (Standalone only; no parameter, never saved) ========
+    // With tracking on, every direction is turned by the head's yaw, so the room stays put
+    // while the head turns. The experiment can also place the source itself (blind test).
+    HeadTracker& getHeadTracker()                       { return headTracker; }
+    void setHeadTracking (bool shouldTrack)             { headTrackingOn = shouldTrack; }
+    bool isHeadTracking() const                         { return headTrackingOn; }
+    void setExperimentDirection (float degrees)         { experimentDirection = degrees; }   // < 0 = off
+
     // The plugin's parameters: what Logic can automate and saves with the project.
     //   "azimuth":     source direction in degrees, 0 = front, 90 = left, 180 = back, 270 = right.
     //   "distance":    source distance in metres (direct sound gets quieter, reverb stays)
@@ -132,6 +141,11 @@ private:
     std::atomic<float>* lateReverbOn = nullptr;          // bool parameter: the late tail on/off
     std::atomic<float>* secondOrderOn = nullptr;         // bool parameter: 2nd-order reflections
     std::atomic<bool> hasElevationHrirs { false };       // true: floor/ceiling use the sphere table (3b)
+
+    // Head-tracking experiment.
+    HeadTracker headTracker;
+    std::atomic<bool> headTrackingOn { false };
+    std::atomic<float> experimentDirection { -1.0f };     // >= 0: the blind test sets the direction
     // Average energy of the loaded HRIRs (1 = passthrough). The reverb is calibrated
     // against it, so the direct/reverb ratio is right whatever the dataset's level is.
     std::atomic<float> directEnergy { 1.0f };

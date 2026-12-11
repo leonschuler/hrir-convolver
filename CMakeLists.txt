@@ -29,6 +29,8 @@ juce_add_plugin(HRIRConvolver
     PRODUCT_NAME "HRIR Convolver"
     MICROPHONE_PERMISSION_ENABLED TRUE  # macOS blocks the mic for apps that don't declare this (ignored elsewhere)
     MICROPHONE_PERMISSION_TEXT "Lets the standalone app use the microphone as the sound source."
+    # Head-tracking experiment (Standalone only): macOS asks before an app reads the AirPods' motion.
+    PLIST_TO_MERGE "<plist><dict><key>NSMotionUsageDescription</key><string>Head-tracking experiment: turns the virtual room with your head (AirPods).</string></dict></plist>"
     COPY_PLUGIN_AFTER_BUILD ${HRIR_INSTALL_PLUGIN})  # macOS: every build installs the AU for Logic
 
 target_sources(HRIRConvolver PRIVATE
@@ -44,7 +46,16 @@ target_sources(HRIRConvolver PRIVATE
     Source/PartitionedConvolver.cpp
     Source/EarlyReflections.cpp
     Source/ReverbTail.cpp
-    Source/SofaLoader.cpp)
+    Source/SofaLoader.cpp
+    Source/HeadTrackingLab.cpp)
+
+# Head-tracking experiment: AirPods via Core Motion on macOS, a stub elsewhere.
+if (APPLE)
+    target_sources(HRIRConvolver PRIVATE Source/HeadTracker.mm)
+    target_link_libraries(HRIRConvolver PRIVATE "-framework CoreMotion")
+else()
+    target_sources(HRIRConvolver PRIVATE Source/HeadTrackerStub.cpp)
+endif()
 
 target_compile_features(HRIRConvolver PRIVATE cxx_std_20)
 
